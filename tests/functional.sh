@@ -207,9 +207,11 @@ sys.exit(1)' || { echo 'functional.sh: cannot imitate an old kernel here' >&2; e
 	TARGETS=x86_64
 fi
 # A block of ports nobody is listening in, below the range that the kernel
-# hands out for outgoing connections.
+# hands out for outgoing connections. Where to start looking differs from run to
+# run, so that two at once do not settle on the same one.
 PORTS=''
-for p in $(seq 20000 200 32000); do
+for i in $(seq 0 59); do
+	p=$((20000 + ($$ + i) % 60 * 200))
 	ss -ltnH | awk -v a="$p" '{n = split($4, x, ":"); if (x[n] >= a && x[n] < a + 200) bad = 1} END {exit bad}' && { PORTS=$p; break; }
 done
 [ -n "$PORTS" ] || { echo 'functional.sh: no free block of ports' >&2; exit 2; }
@@ -221,9 +223,10 @@ for t in $TARGETS; do
 	n=$((n + 1))
 	# Four at a time: enough to finish in about a minute, without starving the
 	# emulated programs into their own time limits.
+	# Never a bare "wait": that would wait for the https server too, forever.
 	[ $((n % 4)) -ne 0 ] || { wait $pids; pids=''; }
 done
-wait $pids
+[ -z "$pids" ] || wait $pids
 for t in $TARGETS; do cat "$TMP/$t.log"; done
 if [ -n "${OLD_KERNEL:-}" ]; then
 	echo "refused:$(grep -oE '[a-z_0-9]+\(.*INJECTED' "$TMP/x86_64/injected" 2>/dev/null | sed 's/(.*//' | sort | uniq -c | awk '{printf " %s(%s)", $2, $1}')"

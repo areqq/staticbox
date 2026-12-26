@@ -110,7 +110,7 @@ Both are compensated in `lib/toolchain.sh`, so no recipe knows about them.
   authenticates and produces no output.
 - **ARMv5 atomics**. No LDREX/STREX, so clang emits the legacy `__sync_*`
   libcalls that compiler-rt does not implement, while zig's own allocator calls
-  three of them. The shim covers word, byte and eight-byte operations; the
+  three of them. The shim covers word, halfword, byte and eight-byte operations; the
   eight-byte ones go through one global lock, because `__kuser_cmpxchg`
   exchanges a word and `__kuser_cmpxchg64` needs Linux 3.1, newer than these
   parts run.

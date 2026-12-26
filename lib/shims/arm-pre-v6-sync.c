@@ -11,7 +11,8 @@
  *   __sync_val_compare_and_swap_1
  *   __sync_lock_test_and_set_1
  *
- * This file supplies exactly those three, the same way libgcc's
+ * This file supplies those, and the rest of the family as packages came to
+ * need it, the same way libgcc's
  * config/arm/linux-atomic.c does: through the kernel's user-helper page, whose
  * __kuser_cmpxchg is atomic with respect to interrupts and preemption on a CPU
  * that has no atomic instruction of its own. The helper is a fixed address the
@@ -202,6 +203,82 @@ DBT_FETCH_OP_1(or,  old | val)
 DBT_FETCH_OP_1(xor, old ^ val)
 
 /*
+ * The same again for halfwords, which ffmpeg 9.1 is the first to ask for. An
+ * aligned halfword never straddles two words, so the arithmetic is the byte
+ * case with a wider mask.
+ */
+int
+dbt_sync_bool_compare_and_swap_1(volatile unsigned char *ptr,
+    unsigned char oldval, unsigned char newval)
+{
+	return dbt_sync_val_compare_and_swap_1(ptr, oldval, newval) == oldval;
+}
+
+unsigned short
+dbt_sync_val_compare_and_swap_2(volatile unsigned short *ptr,
+    unsigned short oldval, unsigned short newval)
+{
+	volatile int *word = BYTE_WORD(ptr);
+	unsigned int shift = BYTE_SHIFT(ptr);
+	unsigned int mask = 0xffffU << shift;
+
+	compiler_barrier();
+	for (;;) {
+		unsigned int old_word = (unsigned int)*word;
+		unsigned short actual =
+		    (unsigned short)((old_word & mask) >> shift);
+		unsigned int new_word;
+
+		if (actual != oldval) {
+			compiler_barrier();
+			return actual;
+		}
+		new_word = (old_word & ~mask) | ((unsigned int)newval << shift);
+		if (kuser_cmpxchg((int)old_word, (int)new_word, word) == 0) {
+			compiler_barrier();
+			return oldval;
+		}
+	}
+}
+
+int
+dbt_sync_bool_compare_and_swap_2(volatile unsigned short *ptr,
+    unsigned short oldval, unsigned short newval)
+{
+	return dbt_sync_val_compare_and_swap_2(ptr, oldval, newval) == oldval;
+}
+
+#define DBT_RMW_2(name, expr)                                                 \
+	unsigned short                                                        \
+	dbt_sync_##name##_2(volatile unsigned short *ptr, unsigned short val) \
+	{                                                                     \
+		volatile int *word = BYTE_WORD(ptr);                          \
+		unsigned int shift = BYTE_SHIFT(ptr);                         \
+		unsigned int mask = 0xffffU << shift;                         \
+		compiler_barrier();                                           \
+		for (;;) {                                                    \
+			unsigned int old_word = (unsigned int)*word;          \
+			unsigned short old =                                  \
+			    (unsigned short)((old_word & mask) >> shift);     \
+			unsigned short new = (unsigned short)(expr);          \
+			unsigned int new_word = (old_word & ~mask) |          \
+			    ((unsigned int)new << shift);                     \
+			if (kuser_cmpxchg((int)old_word, (int)new_word,       \
+			    word) == 0) {                                     \
+				compiler_barrier();                           \
+				return old;                                   \
+			}                                                     \
+		}                                                             \
+	}
+
+DBT_RMW_2(fetch_and_add, old + val)
+DBT_RMW_2(fetch_and_sub, old - val)
+DBT_RMW_2(fetch_and_and, old & val)
+DBT_RMW_2(fetch_and_or,  old | val)
+DBT_RMW_2(fetch_and_xor, old ^ val)
+DBT_RMW_2(lock_test_and_set, val)
+
+/*
  * Eight-byte operations, which the kernel helper cannot do: __kuser_cmpxchg
  * exchanges a word. __kuser_cmpxchg64 exists but only since Linux 3.1, and
  * these parts run older kernels than that, so it is not an option here.
@@ -286,6 +363,24 @@ dbt_sync_bool_compare_and_swap_8(volatile long long *ptr, long long oldval,
  * as assembler-level aliases of those definitions.
  */
 __asm__(
+	".globl __sync_bool_compare_and_swap_1\n"
+	".set   __sync_bool_compare_and_swap_1, dbt_sync_bool_compare_and_swap_1\n"
+	".globl __sync_val_compare_and_swap_2\n"
+	".set   __sync_val_compare_and_swap_2, dbt_sync_val_compare_and_swap_2\n"
+	".globl __sync_bool_compare_and_swap_2\n"
+	".set   __sync_bool_compare_and_swap_2, dbt_sync_bool_compare_and_swap_2\n"
+	".globl __sync_lock_test_and_set_2\n"
+	".set   __sync_lock_test_and_set_2, dbt_sync_lock_test_and_set_2\n"
+	".globl __sync_fetch_and_add_2\n"
+	".set   __sync_fetch_and_add_2, dbt_sync_fetch_and_add_2\n"
+	".globl __sync_fetch_and_sub_2\n"
+	".set   __sync_fetch_and_sub_2, dbt_sync_fetch_and_sub_2\n"
+	".globl __sync_fetch_and_and_2\n"
+	".set   __sync_fetch_and_and_2, dbt_sync_fetch_and_and_2\n"
+	".globl __sync_fetch_and_or_2\n"
+	".set   __sync_fetch_and_or_2, dbt_sync_fetch_and_or_2\n"
+	".globl __sync_fetch_and_xor_2\n"
+	".set   __sync_fetch_and_xor_2, dbt_sync_fetch_and_xor_2\n"
 	".globl __sync_val_compare_and_swap_4\n"
 	".set   __sync_val_compare_and_swap_4, dbt_sync_val_compare_and_swap_4\n"
 	".globl __sync_val_compare_and_swap_1\n"

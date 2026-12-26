@@ -68,6 +68,36 @@ int main(void) {
 		CHECK("and left the value alone", v, 6);
 	}
 
+	/* Halfwords, in both halves of a word, with the neighbours watched. */
+	for (int i = 0; i < 4; i++) {
+		volatile unsigned short h[4] = { 0xAAAA, 0xAAAA, 0xAAAA, 0xAAAA };
+		volatile unsigned short *p = &h[i];
+		CHECK("cas2 success returns old", __sync_val_compare_and_swap(p, 0xAAAA, 0x1234), 0xAAAA);
+		CHECK("cas2 success stored", *p, 0x1234);
+		CHECK("cas2 failure returns actual", __sync_val_compare_and_swap(p, 0xAAAA, 1), 0x1234);
+		CHECK("cas2 failure left value", *p, 0x1234);
+		CHECK("bool cas2 match", __sync_bool_compare_and_swap(p, 0x1234, 0xFFFF), 1);
+		CHECK("bool cas2 mismatch", __sync_bool_compare_and_swap(p, 0x1234, 1), 0);
+		CHECK("add2 returns old", __sync_fetch_and_add(p, 2), 0xFFFF);
+		CHECK("add2 wraps within the halfword", *p, 1);
+		CHECK("sub2 returns old", __sync_fetch_and_sub(p, 2), 1);
+		CHECK("sub2 wraps within the halfword", *p, 0xFFFF);
+		CHECK("and2 returns old", __sync_fetch_and_and(p, 0x0FF0), 0xFFFF);
+		CHECK("or2 returns old", __sync_fetch_and_or(p, 0xF000), 0x0FF0);
+		CHECK("xor2 returns old", __sync_fetch_and_xor(p, 0xFFFF), 0xFFF0);
+		CHECK("xor2 stored", *p, 0x000F);
+		CHECK("tas2 returns old", __sync_lock_test_and_set(p, 0xBEEF), 0x000F);
+		CHECK("tas2 stored", *p, 0xBEEF);
+		for (int j = 0; j < 4; j++)
+			if (j != i) CHECK("neighbour halfword intact", h[j], 0xAAAA);
+	}
+	{
+		unsigned char b = 9;
+		CHECK("bool cas1 match", __sync_bool_compare_and_swap(&b, 9, 8), 1);
+		CHECK("bool cas1 mismatch", __sync_bool_compare_and_swap(&b, 9, 7), 0);
+		CHECK("bool cas1 stored", b, 8);
+	}
+
 	/* Byte-sized and eight-byte paths. The eight-byte ones go through a
 	 * lock rather than a kernel helper, so check them the same way: what
 	 * came back, and what is left behind. */
