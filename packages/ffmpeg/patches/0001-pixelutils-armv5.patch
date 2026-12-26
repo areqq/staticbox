@@ -1,0 +1,14 @@
+# 9.1 includes arm/pixelutils.h only when ARMv6 is there, but calls what it
+# declares on every ARM, so a build for ARMv5 stops on an undeclared function.
+# The call gets the condition of its include, as the other architectures have.
+--- a/libavutil/pixelutils.c
++++ b/libavutil/pixelutils.c
+@@ -98,7 +98,7 @@
+ 
+ #if ARCH_AARCH64 && HAVE_NEON
+     ff_pixelutils_sad_init_aarch64(sad, aligned);
+-#elif ARCH_ARM
++#elif ARCH_ARM && HAVE_ARMV6
+     ff_pixelutils_sad_init_arm(sad, aligned);
+ #elif ARCH_MIPS && HAVE_MSA
+     ff_pixelutils_sad_init_mips(sad, aligned);
