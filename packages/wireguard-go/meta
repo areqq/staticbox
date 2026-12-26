@@ -13,7 +13,7 @@
 # anyway.
 PKG=wireguard-go
 VERSION=0.0.20250522
-REVISION=1
+REVISION=2
 SOURCE=https://github.com/WireGuard/wireguard-go/archive/refs/tags/0.0.20250522.tar.gz
 SHA256=70d0448d289a691978920f615c687864c3d7b0379d6f974e4f3590487dff35f7
 TOOLCHAIN=go

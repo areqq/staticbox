@@ -21,6 +21,16 @@ assert_fails sb_fetch "$URL" '00000000000000000000000000000000000000000000000000
 assert_eq 'a bad checksum leaves nothing cached' \
 	"$(ls "$TMP/cache-bad" 2>/dev/null | wc -l | tr -d ' ')" '0'
 
+# GitHub calls every project's archive v1.2.3.tar.gz. Two of them in one cache
+# must not evict each other.
+mkdir -p "$TMP/other/inner"; printf 'second\n' > "$TMP/other/inner/hello.txt"
+( cd "$TMP/other" && tar czf pkg.tar.gz inner )
+SHA2="$(sha256sum "$TMP/other/pkg.tar.gz" | cut -d' ' -f1)"
+sb_fetch "file://$TMP/other/pkg.tar.gz" "$SHA2" "$TMP/cache" "$TMP/out-second" >/dev/null 2>&1
+assert_eq 'the same file name from two projects does not collide' \
+	"$(cat "$TMP/out-second/hello.txt" 2>/dev/null; ls "$TMP/cache" | wc -l | tr -d ' ')" "second
+2"
+
 cat > "$TMP/patches/0001-change.patch" <<'EOF'
 --- a/hello.txt
 +++ b/hello.txt

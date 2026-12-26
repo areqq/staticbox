@@ -23,7 +23,7 @@ cd "$SRC/src"
 # directory exists, what pkg-config says about systemd. Every one of those
 # questions is about this machine and none of them is about the target, so all
 # three are answered here rather than discovered.
-make -j"$(nproc 2>/dev/null || echo 2)" \
+make -j"$SB_JOBS" \
 	CC="$CC" \
 	WITH_WGQUICK=no WITH_BASHCOMPLETION=no WITH_SYSTEMDUNITS=no \
 	PLATFORM=linux \

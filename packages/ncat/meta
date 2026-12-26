@@ -18,12 +18,12 @@
 # soft-float MIPS toolchain, so a bootlin build is hard-float and takes SIGILL
 # on a MIPS part with no FPU.
 PKG=ncat
-VERSION=7.95
+VERSION=7.993
 REVISION=1
-SOURCE=https://nmap.org/dist/nmap-7.95.tar.bz2
-SHA256=e14ab530e47b5afd88f1c8a2bac7f89cd8fe6b478e22d255c5b9bddb7a1c5778
+SOURCE=https://nmap.org/dist/nmap-7.993.tar.bz2
+SHA256=270e55f04915bfcecb5db8feb959d4c5ba86a48c094520a4f1c07571e1c79c59
 TOOLCHAIN=zig
 TARGETS=all
 
 SMOKE='--version'
-SMOKE_EXPECT='Ncat: Version 7.95'
+SMOKE_EXPECT='Ncat: Version 7.993'

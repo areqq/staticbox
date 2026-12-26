@@ -11,16 +11,16 @@
 # wants a real installed libpcap, and its version is expected to track
 # tcpdump's own.
 PKG=tcpdump
-VERSION=4.99.6
+VERSION=4.99.7
 REVISION=1
-SOURCE=https://www.tcpdump.org/release/tcpdump-4.99.6.tar.gz
-SHA256=5839921a0f67d7d8fa3dacd9cd41e44c89ccb867e8a6db216d62628c7fd14b09
+SOURCE=https://www.tcpdump.org/release/tcpdump-4.99.7.tar.gz
+SHA256=8be364e28d3b745ef1459b385cd2f4bc0e1ebad7a5d2ebdf70071d6c9b5b9a54
 TOOLCHAIN=zig
 TARGETS=all
 
 DEPS='libpcap'
-DEP_SOURCE_libpcap=https://www.tcpdump.org/release/libpcap-1.10.7.tar.gz
-DEP_SHA256_libpcap=0b394ac90dbc0a9838ff97468e05c9c9a3e873dec2514cd58db65d859d296e31
+DEP_SOURCE_libpcap=https://www.tcpdump.org/release/libpcap-1.11.1.tar.gz
+DEP_SHA256_libpcap=7985b1d20ff82c1e384115038046e0b15034648c6f45c92e08601d4ee1b369ed
 
 SMOKE='--version'
-SMOKE_EXPECT='tcpdump version 4.99.6'
+SMOKE_EXPECT='tcpdump version 4.99.7'

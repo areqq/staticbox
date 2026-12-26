@@ -2,8 +2,9 @@
 #
 # Sourced, never executed. Everything that needs to know which architectures
 # exist reads this file and nothing else: the build driver, the CI matrix
-# generator, install.sh and the index generator. Adding an architecture is one
-# new row here and no edit anywhere else.
+# generator and docs/targets.md. The exception is install.sh, which runs on a
+# device by itself and so carries the names; tests/test-detect.sh fails when
+# the two disagree.
 #
 # Columns, pipe-separated:
 #   1  name           canonical target name; the suffix in every release asset
@@ -57,7 +58,7 @@
 
 SB_TARGETS='x86_64|1|x86_64-linux-musl||x86-64||qemu-x86_64-static||ELF64|LSB|X86-64|none|amd64|
 i686|1|x86-linux-musl|-mcpu=i686|x86-i686||qemu-i386-static||ELF32|LSB|Intel 80386|none|386|GO386=softfloat
-armv5|1|arm-linux-musleabi|-mcpu=arm926ej_s|armv5-eabi|-msoft-float|qemu-arm-static|arm926|ELF32|LSB|ARM|none|arm|GOARM=5
+armv5|1|arm-linux-musleabi|-mcpu=arm926ej_s|armv5-eabi|-msoft-float|qemu-arm-static|arm926|ELF32|LSB|ARM|arm-v5|arm|GOARM=5
 armv7|1|arm-linux-musleabihf|-mcpu=cortex_a9-neon-d32|armv7-eabihf|-march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard|qemu-arm-static|cortex-a7|ELF32|LSB|ARM|arm-baseline|arm|GOARM=7
 armv7-neon|1|arm-linux-musleabihf|-mcpu=cortex_a15|armv7-eabihf|-mcpu=cortex-a15 -mfpu=neon-vfpv4 -mfloat-abi=hard|qemu-arm-static|cortex-a15|ELF32|LSB|ARM|arm-neon|arm|GOARM=7
 armv7-aes|0|arm-linux-musleabihf|-mcpu=cortex_a53+aes|armv7-eabihf|-mcpu=cortex-a53+crypto -mfloat-abi=hard|qemu-arm-static|cortex-a53|ELF32|LSB|ARM|arm-aes|arm|GOARM=7

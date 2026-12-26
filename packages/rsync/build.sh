@@ -34,12 +34,12 @@ cd "$SRC"
 	--with-included-zlib=yes \
 	--disable-roll-simd --disable-roll-asm --disable-md5-asm \
 	--disable-xxhash --disable-zstd --disable-lz4 \
-	--disable-openssl --disable-md2man \
+	--disable-openssl --disable-md2man --disable-idn \
 	--disable-acl-support --disable-xattr-support \
 	>"$WORK/configure.log" 2>&1 \
 	|| { sb_dump_log "$WORK/configure.log"; exit 1; }
 
-make -j"$(nproc 2>/dev/null || echo 2)" >"$WORK/make.log" 2>&1 \
+make -j"$SB_JOBS" >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 [ -f rsync ] || { printf 'rsync binary was not produced\n' >&2; exit 1; }

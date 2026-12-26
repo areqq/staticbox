@@ -64,15 +64,23 @@ with the script on stdin there is no way to read an answer from there, and
 `/dev/tty` is not always available either.
 
 Release assets are named `<package>-<version>-<target>.tar.gz`, each with a
-`.sha256` beside it and a `MANIFEST` inside recording the compiler, the flags
-and the source checksum the binary was built from.
+`.sha256` beside it and a `MANIFEST` inside recording the compiler and its
+version, the flags, and the source and checksum of the package and of every
+library linked into it. Building the same commit again gives the same bytes.
+
+The installer refuses a download whose checksum is wrong or missing, and leaves
+the copy already on the device alone when an upgrade fails.
+
+`curl`, `git` and `wget` verify https against the CA store in `/etc/ssl`. On a
+box that has none, the `README-*` in each package says how to point it at one.
 
 ## Targets
 
 See [docs/targets.md](docs/targets.md). The short version: `armv7` is a real
 baseline (VFPv3-D16, no NEON), `armv7-neon` is for boxes that have it, MIPS is
 pinned to release 1 because a BCM7356 traps on r2 instructions, and everything
-below ARMv7 is soft-float because that is what those devices ship.
+below ARMv7 is soft-float because that is what those devices ship. An ARMv7
+part with no FPU at all gets the `armv5` build, which is the one it can run.
 
 ## Building locally
 
@@ -81,6 +89,8 @@ below ARMv7 is soft-float because that is what those devices ship.
 ./build dsvpn mipsel       # one
 ./build dsvpn --list       # what this package supports, and on which backend
 sh tests/run-all.sh        # the suite; no network, builds nothing
+tests/functional.sh out    # do the built tools do their job? (all targets, qemu)
+sh ci/check-updates.sh     # is anything pinned here behind upstream?
 ```
 
 A few checks compare the gate and the detector against real foreign binaries,
@@ -108,6 +118,9 @@ actually hit, and why none of them announced its cause.
 
 See [docs/adding-a-package.md](docs/adding-a-package.md). Two files: a `meta`
 declaring what to fetch and how, and a `build.sh` that does nothing but compile.
+
+Libraries shared between packages -- OpenSSL, zlib, libcurl -- are pinned once,
+in `deps.sh`, and built once per target by `lib/recipes.sh`.
 
 ## Why the verification gate is the way it is
 

@@ -1,10 +1,10 @@
 # rsync: the file transfer tool that only sends what changed. On a box with a
 # slow uplink that difference is the whole point.
 PKG=rsync
-VERSION=3.4.1
+VERSION=3.5.2
 REVISION=1
-SOURCE=https://download.samba.org/pub/rsync/src/rsync-3.4.1.tar.gz
-SHA256=2924bcb3a1ed8b551fc101f740b9f0fe0a202b115027647cf69850d65fd88c52
+SOURCE=https://download.samba.org/pub/rsync/src/rsync-3.5.2.tar.gz
+SHA256=a10d591825251e070f74c98df3daad195def4ed81b4a2de16169026aea33f6c8
 TOOLCHAIN=zig
 TARGETS=all
 

@@ -10,7 +10,6 @@ set -eu
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 
 cd "$SRC"
 
@@ -51,7 +50,7 @@ sed -i 's/^all: libpcap.a shared/all: libpcap.a/' libpcap/Makefile
 
 # build-ncat, not all: the scanner, its OS database and NSE are not wanted
 # here and take an order of magnitude longer to compile.
-make -j"$JOBS" build-ncat >"$WORK/make.log" 2>&1 \
+make -j"$SB_JOBS" build-ncat >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 [ -f ncat/ncat ] || { printf 'ncat binary was not produced\n' >&2; exit 1; }

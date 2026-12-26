@@ -12,16 +12,13 @@ set -eu
 # Helpers the driver cannot hand over through the environment: a recipe is a
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
+. "$SB_LIB_DIR/recipes.sh"
 
 cd "$SRC"
 
 # The flags upstream's own Makefile uses, for the reasons that matter here:
 #
-#   -trimpath        strips the sandbox paths out of the binary.
 #   -s -w            drop the symbol table and DWARF, most of the size.
-#   -buildvcs=false  there is no VCS in a release tarball, and asking Go to
-#                    look for one finds *this* repository instead -- the same
-#                    false-provenance trap packages/openvpn hit.
 #   netgo,osusergo   pure-Go DNS and user lookup rather than the libc ones.
 #                    With CGO off these are already the defaults, but naming
 #                    them means the build fails loudly rather than quietly
@@ -34,7 +31,7 @@ cd "$SRC"
 #
 # The version is a compile-time constant in src/version, not derived from git,
 # so it survives being built from a tarball.
-"$GO" build -trimpath -buildvcs=false -tags netgo,osusergo,croc_no_tailcat \
+"$GO" build -tags netgo,osusergo,croc_no_tailcat \
 	-ldflags '-s -w' -o "$WORK/croc" . \
 	>"$WORK/build.log" 2>&1 \
 	|| { sb_dump_log "$WORK/build.log"; exit 1; }
@@ -45,24 +42,24 @@ mkdir -p "$OUT/bin"
 cp "$WORK/croc" "$OUT/bin/croc"
 chmod 755 "$OUT/bin/croc"
 [ -f LICENSE ] && cp LICENSE "$OUT/CROC-LICENSE"
+sb_go_licenses "$OUT/THIRD-PARTY-LICENSES" -tags netgo,osusergo,croc_no_tailcat
 
 {
 	printf 'On the box:\n\n'
 	printf '  croc send /media/hdd/movie/something.ts\n\n'
 	printf 'It prints a phrase of a few words. On the other machine:\n\n'
 	printf '  croc <that-phrase>\n\n'
-	printf 'This build has no embedded Tailscale data plane, so every\n'
-	printf 'transfer goes through a relay -- there is no peer-to-peer path\n'
-	printf 'and no direct connection to fall back to. "--transport derp"\n'
-	printf 'downgrades to the relay with a warning rather than failing, and\n'
-	printf '"croc ssh" is not available.\n\n'
-	printf 'That also means the other end never learns your address, and the\n'
-	printf 'binary is 3.9 MB rather than 8.7 MB.\n\n'
+	printf 'This build leaves out the embedded Tailscale transport, which is\n'
+	printf 'most of the size of the stock binary. "--transport derp" falls back\n'
+	printf 'to the relay with a warning, and "croc ssh" is not available.\n\n'
 	printf 'No port forwarding, no account, no key exchanged in advance: the\n'
 	printf 'phrase is the secret, and the two ends derive a session key from\n'
-	printf 'it with PAKE. When they cannot reach each other directly the\n'
-	printf 'traffic goes through a public relay -- which sees ciphertext, not\n'
-	printf 'the file, but it does see that a transfer happened and how big it\n'
-	printf 'was. Run croc relay yourself if that matters.\n'
+	printf 'it with PAKE. On one network the two connect directly; otherwise\n'
+	printf 'the traffic goes through a public relay -- which sees ciphertext,\n'
+	printf 'not the file, but does see that a transfer happened and how big it\n'
+	printf 'was. Run croc relay yourself if that matters.\n\n'
+	printf 'The two ends do learn the addresses of one another, public and local:\n'
+	printf 'they exchange them to look for that direct path. This is not a way\n'
+	printf 'to stay anonymous to whoever is given the phrase.\n'
 } > "$OUT/README-CROC"
 exit 0

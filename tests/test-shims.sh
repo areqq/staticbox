@@ -8,7 +8,7 @@ HERE="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 . "$HERE/lib.sh"
 SHIMS="$HERE/../lib/shims"
 
-for s in mips-o32-pipe arm-pre-v6-sync; do
+for s in mips-o32-pipe arm-pre-v6-sync urandom; do
 	assert_eq "$s source is present" "$(test -f "$SHIMS/$s.c" && echo yes)" 'yes'
 	# A shim that silently returns the wrong value links cleanly and fails
 	# somewhere else entirely, so each one must carry a test asserting its
@@ -27,5 +27,14 @@ assert_contains 'the sync shim names the ARMv5 case' \
 TC="$(cat "$HERE/../lib/toolchain.sh")"
 assert_contains 'pipe shim is wired to mips and mipsel' "$TC" 'mips|mipsel)'
 assert_contains 'sync shim is wired to armv5'           "$TC" 'armv5)'
+
+# urandom answers for every target, and its test can run right here.
+assert_contains 'urandom shim is wired in' "$TC" 'urandom "$CC"'
+if command -v cc >/dev/null 2>&1; then
+	T="$(mktemp -d)"
+	cc -w -o "$T/t" "$SHIMS/urandom-test.c" "$SHIMS/urandom.c" 2>/dev/null
+	assert_ok "$T/t"
+	rm -f "$T/t"; rmdir "$T"
+fi
 
 report test-shims

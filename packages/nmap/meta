@@ -11,10 +11,10 @@
 # hard-float and takes SIGILL on a MIPS part without an FPU. Keeping one float
 # ABI per target matters more than keeping the compiler this recipe grew up on.
 PKG=nmap
-VERSION=7.95
+VERSION=7.993
 REVISION=1
-SOURCE=https://nmap.org/dist/nmap-7.95.tar.bz2
-SHA256=e14ab530e47b5afd88f1c8a2bac7f89cd8fe6b478e22d255c5b9bddb7a1c5778
+SOURCE=https://nmap.org/dist/nmap-7.993.tar.bz2
+SHA256=270e55f04915bfcecb5db8feb959d4c5ba86a48c094520a4f1c07571e1c79c59
 TOOLCHAIN=zig
 TARGETS=all
 
@@ -25,10 +25,8 @@ VARIANTS='lean full'
 VARIANT_TARGETS_full='armv7-neon mipsel x86_64'
 
 DEPS_full='openssl libssh2'
-DEP_SOURCE_openssl=https://github.com/openssl/openssl/releases/download/openssl-3.0.16/openssl-3.0.16.tar.gz
-DEP_SHA256_openssl=57e03c50feab5d31b152af2b764f10379aecd8ee92f16c985983ce4a99f7ef86
-DEP_SOURCE_libssh2=https://www.libssh2.org/download/libssh2-1.11.0.tar.gz
-DEP_SHA256_libssh2=3736161e41e2693324deb38c26cfdc3efe6209d634ba4258db1cecff6a5ad461
+DEP_SOURCE_libssh2=https://www.libssh2.org/download/libssh2-1.11.1.tar.gz
+DEP_SHA256_libssh2=d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7
 
 SMOKE='--version'
 SMOKE_EXPECT='Nmap version'

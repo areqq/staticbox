@@ -26,7 +26,10 @@ sb_fetch() {
 	[ "$(printf '%s' "$sb__sha" | wc -c | tr -d ' ')" -eq 64 ] \
 		|| die "source checksum is not 64 hex digits: '$sb__sha'"
 
-	sb__file="$sb__cache/$(basename "$sb__url")"
+	# Prefixed with the checksum: GitHub's tag archives are all called
+	# v1.2.3.tar.gz, and two projects on the same version would otherwise take
+	# turns destroying each other's cached copy.
+	sb__file="$sb__cache/$(printf '%s' "$sb__sha" | cut -c1-12)-$(basename "$sb__url")"
 	mkdir -p "$sb__cache"
 	if [ ! -f "$sb__file" ]; then
 		log "fetching $(basename "$sb__url")"
@@ -39,9 +42,15 @@ sb_fetch() {
 			# the next mirror is tried without delay. Five attempts two
 			# seconds apart costs at most ten seconds before giving up on a
 			# URL, against a job lost to one bad second.
+			#
+			# Downloaded under a private name and renamed, so neither an
+			# interrupted run nor a second build of the same package ever
+			# sees half a file.
 			if curl -fsSL --retry 5 --retry-delay 2 --retry-max-time 120 \
-				-o "$sb__file" "$sb__u"; then sb__got=1; break; fi
-			rm -f "$sb__file"
+				-o "$sb__file.$$" "$sb__u"; then
+				mv "$sb__file.$$" "$sb__file"; sb__got=1; break
+			fi
+			rm -f "$sb__file.$$"
 			warn "download failed, trying the next source: $sb__u"
 		done
 		[ "$sb__got" = '1' ] || die "every source failed for $(basename "$sb__url")"

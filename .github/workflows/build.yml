@@ -6,10 +6,10 @@ name: build
 on:
   push:
     branches: [main]
-    paths: ['packages/**', 'lib/**', 'targets.sh', 'build', '.github/workflows/build.yml']
+    paths: ['packages/**', 'lib/**', 'ci/matrix.sh', 'targets.sh', 'deps.sh', 'build', '.github/workflows/build.yml']
     tags: ['*-v*']
   pull_request:
-    paths: ['packages/**', 'lib/**', 'targets.sh', 'build']
+    paths: ['packages/**', 'lib/**', 'ci/matrix.sh', 'targets.sh', 'deps.sh', 'build', '.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       package:
@@ -19,29 +19,37 @@ on:
 permissions:
   contents: read
 
+# A second push to a branch replaces the first one's hundred-odd jobs. Tags are
+# each their own ref, so a release is never cancelled by another.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - id: gen
         name: Compute the build matrix
+        env:
+          # Through the environment, never pasted into the script: an input is
+          # text somebody typed, and pasted it would be code.
+          INPUT_PACKAGE: ${{ github.event.inputs.package }}
         run: |
           set -eu
-          # A tag is always a release of exactly one package: <pkg>-v<version>.
           case "$GITHUB_REF" in
-            refs/tags/*)
-              pkg="${GITHUB_REF#refs/tags/}"
-              pkg="${pkg%%-v*}"
-              ;;
-            *)
-              pkg="${{ github.event.inputs.package }}"
-              ;;
+            # A tag is a release of exactly one package, and has to name the
+            # version its meta will actually build.
+            refs/tags/*) pkg="$(sh ci/check-tag.sh "${GITHUB_REF#refs/tags/}")" ;;
+            *)           pkg="$INPUT_PACKAGE" ;;
           esac
-          echo "matrix=$(sh ci/matrix.sh $pkg)" >> "$GITHUB_OUTPUT"
+          # In a variable first: inside echo, a failure here would be lost.
+          matrix="$(sh ci/matrix.sh ${pkg:+"$pkg"})"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -51,7 +59,7 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     name: ${{ matrix.package }} ${{ matrix.target }}${{ matrix.variant && format('/{0}', matrix.variant) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install host build tools
         run: |
@@ -74,30 +82,34 @@ jobs:
       # takes seconds and unpacks to 400 MB, which would cost more to cache
       # than it saves.
       - name: Cache the compiled musl for this target
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/zig/zig-cache
-          key: zig-0.17.0-musl-${{ matrix.target }}
+          key: zig-musl-${{ matrix.target }}-${{ hashFiles('lib/toolchain.sh', 'targets.sh') }}
 
-      - name: Cache the Bootlin toolchain for this target
-        uses: actions/cache@v4
+      # OpenSSL and zlib as lib/recipes.sh leaves them: four packages want the
+      # same OpenSSL, and it is the slowest thing here to compile. The directory
+      # names inside are keyed by content, so a stale entry is never used.
+      - name: Cache the libraries built for this target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .cache/bootlin
-          key: bootlin-2025.08-1-${{ matrix.target }}
+          path: .cache/deps
+          key: deps-${{ matrix.target }}-${{ matrix.package }}-${{ hashFiles('deps.sh', 'lib/recipes.sh', 'lib/toolchain.sh', 'targets.sh') }}
+          restore-keys: |
+            deps-${{ matrix.target }}-
 
       - name: Cache sources
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/src
-          key: src-${{ matrix.package }}-${{ hashFiles(format('packages/{0}/meta', matrix.package)) }}
+          key: src-${{ matrix.package }}-${{ hashFiles(format('packages/{0}/meta', matrix.package), 'deps.sh') }}
 
       - name: Build
-        run: |
-          if [ -n "${{ matrix.variant }}" ]; then
-            ./build ${{ matrix.package }} ${{ matrix.target }} --variant ${{ matrix.variant }}
-          else
-            ./build ${{ matrix.package }} ${{ matrix.target }}
-          fi
+        env:
+          PACKAGE: ${{ matrix.package }}
+          TARGET: ${{ matrix.target }}
+          VARIANT: ${{ matrix.variant }}
+        run: ./build "$PACKAGE" "$TARGET" ${VARIANT:+--variant "$VARIANT"}
 
       # build already ran the gate; this puts what it checked into the log,
       # which is what anyone debugging a device actually wants to read.
@@ -109,7 +121,7 @@ jobs:
             tar xzf "$f" -O ./MANIFEST
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.package }}-${{ matrix.target }}${{ matrix.variant && format('-{0}', matrix.variant) }}
           path: |
@@ -118,15 +130,35 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The gate proved that every binary starts. This has them do their job, on
+  # every target, before anything is released.
+  functional:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: artifacts }
+      - name: Install what the test runs on
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static strace >/dev/null
+          mkdir -p dist
+          find artifacts -type f -name '*.tar.gz' -exec cp {} dist/ \;
+      - name: Every target, under qemu
+        run: bash tests/functional.sh dist
+      - name: x86_64, as if on Linux 2.6
+        run: OLD_KERNEL=1 bash tests/functional.sh dist
+
   release:
-    needs: [prepare, build]
+    needs: [prepare, build, functional]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: artifacts }
       - name: Collect release assets
         run: |

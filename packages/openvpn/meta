@@ -23,13 +23,13 @@
 # outweighs the extra maintenance effort"), and --disable-client never existed.
 # Which role this runs in is decided by the config file, not by the build.
 PKG=openvpn
-VERSION=2.7.7
+VERSION=2.7.10
 REVISION=1
 # The release tarball from the project, not GitHub's archive: the latter has
 # no generated configure, and building it would need the full autotools chain
 # on every runner.
-SOURCE=https://swupdate.openvpn.net/community/releases/openvpn-2.7.7.tar.gz
-SHA256=3ab8f48fd6c26d49ba2333a092433949afdb5c85c0e6a1ff265784fbc04a2463
+SOURCE=https://swupdate.openvpn.net/community/releases/openvpn-2.7.10.tar.gz
+SHA256=0584613ade97a5ab67bf3e7b99feaaf6a70d50f8a2600a66cc32ed2458d64d63
 TOOLCHAIN=zig
 TARGETS=all
 
@@ -38,8 +38,8 @@ TARGETS=all
 # Not 4.x: OpenVPN's support for it is new and its own changelog still talks
 # about translating algorithm identifiers.
 DEPS='mbedtls libcapng'
-DEP_SOURCE_mbedtls=https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.7/mbedtls-3.6.7.tar.bz2
-DEP_SHA256_mbedtls=a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6
+DEP_SOURCE_mbedtls=https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
+DEP_SHA256_mbedtls=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
 
 # libcap-ng is not optional and not avoidable: on Linux OpenVPN 2.7 hard-fails
 # configure without it, with no --disable to offer. It is what drops privileges
@@ -51,11 +51,11 @@ DEP_SHA256_mbedtls=a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d1
 # rejected: every release since fixes capng_change_id, which is precisely the
 # function OpenVPN calls -- supplementary groups in 0.9.6, thread safety in
 # 0.9.6, setpcap handling in 0.9.3.
-DEP_SOURCE_libcapng=https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v0.9.6.tar.gz
-DEP_SHA256_libcapng=399040138e0ca62fa2bcabd63da9af4431a246ef7a654561a0ca3cb00010a539
+DEP_SOURCE_libcapng=https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v1.0.tar.gz
+DEP_SHA256_libcapng=c6d1d1bff16023846300bf73b6b06339a1c0753a9c0557500bc3d71e7764f865
 
 SMOKE='--version'
-SMOKE_EXPECT='OpenVPN 2.7.7'
+SMOKE_EXPECT='OpenVPN 2.7.10'
 
 # UNVERIFIED ON REAL HARDWARE: /dev/net/tun. Without the tun driver in the
 # box's kernel openvpn cannot create an interface, and no binary can supply

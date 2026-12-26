@@ -10,7 +10,6 @@ set -eu
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 
 # ------------------------------------------------------------------ libpcap
 # ac_cv_linux_vers=2 answers a probe that reads the *running* kernel's version,
@@ -36,7 +35,7 @@ JOBS="$(nproc 2>/dev/null || echo 2)"
 	--disable-dbus --disable-rdma --disable-netmap \
 	ac_cv_linux_vers=2 \
 	>"$WORK/libpcap-configure.log" 2>&1
-  make -j"$JOBS" >"$WORK/libpcap-make.log" 2>&1
+  make -j"$SB_JOBS" >"$WORK/libpcap-make.log" 2>&1
   make install >>"$WORK/libpcap-make.log" 2>&1 ) \
 	|| { sb_dump_log "$WORK/libpcap-make.log"; sb_dump_log "$WORK/libpcap-configure.log"; exit 1; }
 
@@ -63,7 +62,7 @@ cd "$SRC"
 	>"$WORK/configure.log" 2>&1 \
 	|| { sb_dump_log "$WORK/configure.log"; exit 1; }
 
-make -j"$JOBS" >"$WORK/make.log" 2>&1 \
+make -j"$SB_JOBS" >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 [ -f tcpdump ] || { printf 'tcpdump binary was not produced\n' >&2; exit 1; }

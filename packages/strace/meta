@@ -8,12 +8,12 @@
 # No libraries: stack unwinding (libunwind or libdw) is the only thing strace
 # links against beyond libc, and it is off here -- see build.sh.
 PKG=strace
-VERSION=7.2
+VERSION=7.4
 REVISION=1
-SOURCE=https://github.com/strace/strace/releases/download/v7.2/strace-7.2.tar.xz
-SHA256=4bde6246926890dcee824f6e6ac42a06752f47d77e5097d86e3c0d6d4b709fe5
+SOURCE=https://github.com/strace/strace/releases/download/v7.4/strace-7.4.tar.xz
+SHA256=0f25f761009ddf1da342570ee30ebcda48306a30a88c3689aa99f7ee8f4ec2b4
 TOOLCHAIN=zig
 TARGETS=all
 
 SMOKE='--version'
-SMOKE_EXPECT='strace -- version 7.2'
+SMOKE_EXPECT='strace -- version 7.4'

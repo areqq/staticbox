@@ -22,7 +22,10 @@ fi
 first=1
 printf '{"include":['
 for pkg in $PACKAGES; do
-	[ -f "$HERE/packages/$pkg/meta" ] || continue
+	# Asked for by name and not there: an empty matrix would let a mistyped
+	# release tag finish green having built nothing.
+	[ -f "$HERE/packages/$pkg/meta" ] || {
+		printf 'matrix.sh: no such package: %s\n' "$pkg" >&2; exit 1; }
 	TARGETS='all'; VARIANTS=''
 	# shellcheck disable=SC1090,SC1091
 	. "$HERE/packages/$pkg/meta"

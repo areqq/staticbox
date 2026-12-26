@@ -90,7 +90,12 @@ unset CFLAGS LDFLAGS
 	>"$WORK/configure.log" 2>&1 \
 	|| { sb_dump_log "$WORK/configure.log"; exit 1; }
 
-make -j"$(nproc 2>/dev/null || echo 2)" >"$WORK/make.log" 2>&1 \
+# The configure line is printed by every run of ffmpeg. Its options are worth
+# having there; where the compiler lived on the build machine is not.
+sed -i "/define FFMPEG_CONFIGURATION/{s|${CC%/*}/||g;s|$SB_LIB_DIR/||g;$(
+	for o in $SB_SHIM_OBJECTS; do printf 's| *%s||g;' "$o"; done)}" config.h
+
+make -j"$SB_JOBS" >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 mkdir -p "$OUT/bin"
@@ -99,6 +104,7 @@ for b in ffmpeg ffprobe; do
 	cp "$b" "$OUT/bin/$b"
 	chmod 755 "$OUT/bin/$b"
 done
-[ -f COPYING.GPLv2 ] && cp COPYING.GPLv2 "$OUT/FFMPEG-LICENSE"
+# LGPL, because nothing here passes --enable-gpl.
+[ -f COPYING.LGPLv2.1 ] && cp COPYING.LGPLv2.1 "$OUT/FFMPEG-LICENSE"
 [ -f LICENSE.md ] && cp LICENSE.md "$OUT/FFMPEG-LICENSE.md"
 exit 0

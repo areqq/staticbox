@@ -10,52 +10,13 @@ set -eu
 # Helpers the driver cannot hand over through the environment: a recipe is a
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
+. "$SB_LIB_DIR/recipes.sh"
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 
-# --------------------------------------------------------------------- zlib
-# zlib's hand-written configure takes no --host: it reads CC, AR and RANLIB
-# from the environment and compiles its probes with them, which is enough to
-# cross-build correctly. --static skips the shared object, which would fail to
-# link against the non-PIC static CRT anyway.
-#
-# SRC_zlib and SRC_openssl are exported by the driver for the deps declared in
-# meta, which the linter has no way to see.
-# shellcheck disable=SC2154
-( cd "$SRC_zlib"
-  CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$CFLAGS" \
-	./configure --static --prefix="$DEP_PREFIX" \
-	>"$WORK/zlib-configure.log" 2>&1
-  make -j"$JOBS" >"$WORK/zlib-make.log" 2>&1
-  make install >>"$WORK/zlib-make.log" 2>&1 ) \
-	|| { sb_dump_log "$WORK/zlib-make.log"; sb_dump_log "$WORK/zlib-configure.log"; exit 1; }
-
-# ------------------------------------------------------------------ OpenSSL
-# The same three traps as in packages/curl, packages/git and packages/nmap:
-# Configure appends --cross-compile-prefix to CC, so CC must be unset here or
-# it builds <triple>-<triple>-gcc; no-docs does not exist in 3.0.x; and
-# build_libs + install_dev gives the libraries without the openssl application,
-# which is not wanted and does not link on MIPS32 anyway.
-#
-# --openssldir=/etc/ssl is the one thing done differently here, and it is the
-# whole CA story for this package. wget asks OpenSSL for its default verify
-# paths, and OpenSSL answers with whatever --openssldir said at build time.
-# Left at the staging prefix it would answer with a directory on the build
-# machine, which no device has, and every https fetch would fail to verify
-# until told --ca-certificate by hand. Naming the conventional location means
-# a box that has a CA store is simply believed. One that has none still fails,
-# but says so clearly, and README-WGET gives the flag.
-# shellcheck disable=SC2154
-( cd "$SRC_openssl"
-  unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-  ./Configure linux-generic32 no-shared no-dso no-engine no-tests no-async \
-	no-threads \
-	--prefix="$DEP_PREFIX" --openssldir=/etc/ssl \
-	CC="$CC" AR="$AR" RANLIB="$RANLIB" \
-	>"$WORK/openssl-configure.log" 2>&1
-  make -j"$JOBS" build_libs >"$WORK/openssl-make.log" 2>&1
-  make install_dev >>"$WORK/openssl-make.log" 2>&1 ) \
-	|| { sb_dump_log "$WORK/openssl-make.log"; sb_dump_log "$WORK/openssl-configure.log"; exit 1; }
+# wget asks OpenSSL for its default verify paths, and gets the --openssldir it
+# was built with: /etc/ssl, see lib/recipes.sh.
+sb_dep_zlib
+sb_dep_openssl
 
 # --------------------------------------------------------------------- wget
 cd "$SRC"
@@ -95,7 +56,14 @@ cd "$SRC"
 	>"$WORK/configure.log" 2>&1 \
 	|| { sb_dump_log "$WORK/configure.log"; exit 1; }
 
-make -j"$JOBS" >"$WORK/make.log" 2>&1 \
+# wget compiles its own compile and link commands in, to print them under
+# --version. Here that is a page of paths on the build machine; the flags that
+# mean something are in the MANIFEST.
+sed -i -e "s|'\$(COMPILE)'|see MANIFEST|" \
+	-e "s|'\$(CCLD) \$(AM_CFLAGS) \$(CFLAGS) .*|see MANIFEST\";' \\\\|" \
+	-e '/^	\$(AM_LDFLAGS) \$(LDFLAGS) \$(LIBS) \$(wget_LDADD)/d' src/Makefile
+
+make -j"$SB_JOBS" >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 BIN='src/wget'

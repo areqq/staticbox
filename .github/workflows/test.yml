@@ -1,6 +1,6 @@
 name: test
 
-# The shell test suite touches no network and builds nothing, so it runs on
+# The shell test suite builds nothing, so it runs on
 # every push and pull request. The build matrix is the expensive one.
 on:
   push:
@@ -15,23 +15,43 @@ jobs:
   suite:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install qemu-user-static and shellcheck
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-user-static shellcheck >/dev/null
 
-      # The fixtures are real foreign binaries. On a runner there are none, so
-      # those assertions skip; what still runs is every check that does not
-      # need one, which is most of the suite.
+      # The gate and the detector are checked against real foreign binaries.
+      # They used to be skipped here for want of any, which left the part that
+      # decides whether a binary is safe to ship as the least tested one. Two
+      # old releases of this repository serve: fixed files, pinned by checksum.
+      - name: Fetch the foreign binaries the gate is tested on
+        run: |
+          set -eu
+          base=https://github.com/areqq/staticbox/releases/download/busybox-v1.37.0-r1
+          mkdir -p "$RUNNER_TEMP/fix"; cd "$RUNNER_TEMP/fix"
+          for t in mipsel armv7; do
+            curl -fsSLO --retry 5 "$base/busybox-1.37.0-$t.tar.gz"
+          done
+          sha256sum -c - <<'SUMS'
+          7eca13a2172a1f51d9368fb8a25db7fd3f41baaa39d420aa3acd3c12cfaf3c96  busybox-1.37.0-mipsel.tar.gz
+          e76471d83cf3a4f01a506d6fb03353901cf29cfe5289148d2aac6162ca4f3553  busybox-1.37.0-armv7.tar.gz
+          SUMS
+          for t in mipsel armv7; do
+            mkdir "$t"; tar xzf "busybox-1.37.0-$t.tar.gz" -C "$t"
+          done
+          echo "SB_FIXTURE_MIPSEL=$PWD/mipsel/bin/busybox" >> "$GITHUB_ENV"
+          echo "SB_FIXTURE_ARM=$PWD/armv7/bin/busybox" >> "$GITHUB_ENV"
+
       - name: Run the suite
         run: sh tests/run-all.sh
 
       - name: Lint every shell script
         run: |
-          shellcheck -s sh --severity=warning build install.sh ci/matrix.sh ci/targets-doc.sh \
-            lib/*.sh targets.sh packages/*/build.sh tests/*.sh
+          shellcheck -s sh --severity=warning build install.sh ci/*.sh lib/*.sh targets.sh deps.sh \
+            packages/*/build.sh packages/*/verify.sh tests/run-all.sh tests/test-*.sh
+          shellcheck --severity=warning tests/functional.sh
 
       - name: docs/targets.md matches targets.sh
         run: |

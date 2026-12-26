@@ -31,15 +31,14 @@ cd "$SRC"
 	>"$WORK/configure.log" 2>&1 \
 	|| { tail -25 "$WORK/configure.log" >&2; exit 1; }
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 PROGS='dbclient dropbear dropbearkey dropbearconvert'
 
-make -j"$JOBS" PROGRAMS="$PROGS" MULTI=1 >"$WORK/make.log" 2>&1 \
+make -j"$SB_JOBS" PROGRAMS="$PROGS" MULTI=1 >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 [ -f dropbearmulti ] || { printf 'dropbearmulti was not produced\n' >&2; exit 1; }
 
 # scp is not part of the multi-call binary upstream, so it is built on its own.
-make -j"$JOBS" scp >"$WORK/make-scp.log" 2>&1 \
+make -j"$SB_JOBS" scp >"$WORK/make-scp.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make-scp.log"; exit 1; }
 
 mkdir -p "$OUT/bin"

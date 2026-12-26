@@ -62,4 +62,16 @@ done
 [ -d "$OUT/share/nmap/scripts" ] || {
 	printf 'verify: missing the NSE script directory\n' >&2; exit 1; }
 
+# And the engine starts. It did not, in every release for three months: the
+# scripts were there and nse_main.lua, which loads them, was not.
+#
+# ssl-cert is there in both variants, but only loads where OpenSSL is.
+case "$VARIANT" in full) SCRIPT='ssl-cert' ;; *) SCRIPT='http-title' ;; esac
+# shellcheck disable=SC2086  # two words or none
+HELP="$("$QEMU" ${QCPU:+-cpu $QCPU} "$BIN" --datadir "$OUT/share/nmap" --script-help "$SCRIPT" 2>&1)" || true
+case "$HELP" in
+	*Categories:*) : ;;
+	*) printf 'verify: the script engine does not work: %s\n' "$HELP" >&2; exit 1 ;;
+esac
+
 printf 'verify: nmap %s looks right for %s\n' "${VARIANT:-lean}" "$TARGET"

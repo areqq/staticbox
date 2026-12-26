@@ -332,6 +332,74 @@ and mips encodes `mips32` rather than r2. That was worth checking, because the
 armv7 CPU model in targets.sh was chosen by measuring what the *previous*
 compiler emitted.
 
-The 0.16.0 checksums are kept in lib/toolchain.sh so `SB_ZIG_VER=0.16.0` still
+The older checksums are kept in lib/toolchain.sh so `SB_ZIG_VER=0.17.0` still
 resolves. Comparing two compilers is how a question like this gets answered,
 and that costs nothing to keep.
+
+## A path that exists only where it was built
+
+The released curl could not verify a single https server. It had been given no
+CA store -- its configure looks for one on the build machine and gives up when
+cross-compiling -- so it asked OpenSSL, and OpenSSL answered with the
+`--openssldir` it was compiled with: `/home/runner/work/.../prefix/ssl`.
+
+Everything passed. The binary was static, ran on every target and printed its
+version, and the comment in the recipe said that this was the arrangement that
+would work. packages/git and packages/wget had each met the problem and each
+solved it locally, without anyone going back to curl.
+
+OpenSSL is now built in one place with a neutral prefix, and the gate rejects
+any binary with the build directory inside it, whatever the path was for.
+
+## A target name that begins another target's name
+
+`armv7` is a prefix of `armv7-neon`. The installer split asset names with the
+pattern `*-armv7-*`, meant to catch a variant as in `nmap-7.95-armv7-lean`, and
+so read `curl-8.18.0-armv7-neon` as the armv7 build of a variant called "neon".
+On a box without NEON it listed "curl (neon)", and `--all` installed it over
+the right one: the exact SIGILL the two targets are kept apart to prevent.
+
+A name has to be recognised whole, longest first, before it is compared.
+tests/test-install.sh runs the installer against a fake release for this.
+
+## hard-float needs an FPU, and ARMv7 does not promise one
+
+"ARMv7" says nothing about floating point: Cortex-A9 parts were sold without an
+FPU, router SoCs above all. The detector looked only for NEON and gave
+everything else the hard-float baseline. `/proc/cpuinfo` lists `vfp` when there
+is one; when it does not, the box gets the soft-float `armv5` build.
+
+The names differ with the kernel. A 32-bit process on a 64-bit kernel can see
+`fp asimd` where a 32-bit kernel says `vfp neon`.
+
+## getrandom is newer than the devices
+
+It arrived in Linux 3.17. On a 2.6.32 or 3.13 box the call answers ENOSYS, and
+what happens next is up to each program. OpenSSL, dropbear and Go fall back to
+`/dev/urandom`. git does not: `git add` ends in "unable to get random bytes for
+temporary file", in every release this repository made. dsvpn aborts.
+
+`lib/shims/urandom.c` is a `getrandom()` with that fallback, linked into every
+C program. It waits for the pool to be seeded first, as the real call would. A
+program that makes the system call by number bypasses it and needs a patch;
+packages/dsvpn has one.
+
+qemu-user cannot show any of this: it passes the call to the build machine's
+kernel, where it works. `OLD_KERNEL=1 tests/functional.sh out` refuses the
+newer calls with strace instead. The first version of that test refused the
+calls and left `uname` alone, and reported curl and wget broken as well.
+OpenSSL reads the kernel version before it trusts `/dev/urandom`, so on a real
+old kernel both had been fine all along. An imitation has to be consistent
+before its failures mean anything.
+
+## Starting is not working
+
+The gate runs `--version`. Everything below passed it, and was shipped:
+
+- nmap without `nse_main.lua`. The recipe copied the scripts and not the engine
+  that loads them, so every `--script`, `-sC` and `-A` stopped at once.
+- curl that could verify no server (above).
+- git that could not add a file on an old kernel (above).
+
+`tests/functional.sh` has each tool do its job on every architecture, against
+servers on loopback. It found the first of these on its first run.

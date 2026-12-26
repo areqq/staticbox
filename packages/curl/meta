@@ -4,10 +4,10 @@
 #
 # OpenSSL is cross-built first, the same way nmap's full variant does it.
 PKG=curl
-VERSION=8.18.0
+VERSION=8.24.0
 REVISION=1
-SOURCE=https://curl.se/download/curl-8.18.0.tar.xz
-SHA256=40df79166e74aa20149365e11ee4c798a46ad57c34e4f68fd13100e2c9a91946
+SOURCE=https://curl.se/download/curl-8.24.0.tar.xz
+SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 # zig, not bootlin. Bootlin publishes no soft-float MIPS toolchain, so a
 # bootlin build of this is hard-float and takes SIGILL on a MIPS part without
 # an FPU -- which is what these boxes may well be. zig's mipsel-linux-musleabi
@@ -16,8 +16,6 @@ TOOLCHAIN=zig
 TARGETS=all
 
 DEPS='openssl'
-DEP_SOURCE_openssl=https://github.com/openssl/openssl/releases/download/openssl-3.0.16/openssl-3.0.16.tar.gz
-DEP_SHA256_openssl=57e03c50feab5d31b152af2b764f10379aecd8ee92f16c985983ce4a99f7ef86
 
 SMOKE='--version'
-SMOKE_EXPECT='curl 8.18.0'
+SMOKE_EXPECT='curl 8.24.0'

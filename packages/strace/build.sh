@@ -48,7 +48,13 @@ cd "$SRC"
 # with its own bundled -isystem pair and drops whatever was handed to it.
 # Position on the command line does not matter: clang searches every -I
 # directory before every system directory whatever order they arrive in.
+#
+# ac_cv_prog_cc_c23=no: 7.4 also builds a helper for the build machine, and its
+# configure keeps the "which flag enables C23" answer for both compilers in one
+# cache variable. zig cc answers -std=gnu23, and a host gcc 13 then stops at
+# "unrecognized command-line option". Answered no, both settle on gnu11.
 ./configure --build="$SB_BUILD_TRIPLE" --host="$SB_HOST_TRIPLE" \
+	ac_cv_prog_cc_c23=no \
 	CC="$CC" CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" \
 	--enable-mpers=no --enable-stacktrace=no --enable-bundled=yes \
 	--disable-gcc-Werror \
@@ -73,7 +79,7 @@ cd "$SRC"
 mkdir -p "$WORK/kheaders"
 cp -r "$SRC/bundled/linux/include/uapi/." "$WORK/kheaders/"
 
-make -j"$(nproc 2>/dev/null || echo 2)" \
+make -j"$SB_JOBS" \
 	CPPFLAGS="-I$WORK/kheaders" \
 	>"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }

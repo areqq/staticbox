@@ -13,54 +13,11 @@ set -eu
 # Helpers the driver cannot hand over through the environment: a recipe is a
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
+. "$SB_LIB_DIR/recipes.sh"
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 
-# --------------------------------------------------------------------- zlib
-# zlib has a hand-written configure that takes no --host: it reads CC, AR and
-# RANLIB from the environment and compiles its probes with them, which is
-# enough to cross-build correctly. --static skips the shared object, which
-# would fail to link against the non-PIC static CRT anyway.
-#
-# SRC_zlib, SRC_openssl and SRC_curl are exported by the driver for the deps
-# declared in meta, which the linter has no way to see.
-# shellcheck disable=SC2154
-( cd "$SRC_zlib"
-  CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$CFLAGS" \
-	./configure --static --prefix="$DEP_PREFIX" \
-	>"$WORK/zlib-configure.log" 2>&1
-  make -j"$JOBS" >"$WORK/zlib-make.log" 2>&1
-  make install >>"$WORK/zlib-make.log" 2>&1 ) \
-	|| { sb_dump_log "$WORK/zlib-make.log"; sb_dump_log "$WORK/zlib-configure.log"; exit 1; }
-
-# ------------------------------------------------------------------ OpenSSL
-# The same three traps as in packages/curl/build.sh and packages/nmap/build.sh,
-# and for the same reasons: Configure appends --cross-compile-prefix to CC, so
-# CC must be unset here or it builds <triple>-<triple>-gcc; no-docs does not
-# exist in 3.0.x and makes Configure stop with "Unsupported options"; and
-# build_libs + install_dev gives the libraries without the openssl application,
-# which is not wanted and does not link on MIPS32 anyway.
-#
-# Configured through CC rather than --cross-compile-prefix: the prefix option
-# builds its own "<triple>-gcc" and calls it directly, bypassing our compiler
-# wrapper and leaving OpenSSL's objects at the toolchain's default ISA -- on
-# MIPS that default is r2, which is an illegal instruction on the r1 parts this
-# targets. Naming CC keeps every object on one compiler.
-#
-# no-threads because OpenSSL's threading layer calls __atomic_is_lock_free and
-# __atomic_fetch_or_8, which on MIPS32 live in libatomic. git drives curl
-# synchronously from one thread, so the threading layer buys it nothing.
-# shellcheck disable=SC2154
-( cd "$SRC_openssl"
-  unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-  ./Configure linux-generic32 no-shared no-dso no-engine no-tests no-async \
-	no-threads \
-	--prefix="$DEP_PREFIX" --openssldir="$DEP_PREFIX/ssl" \
-	CC="$CC" AR="$AR" RANLIB="$RANLIB" \
-	>"$WORK/openssl-configure.log" 2>&1
-  make -j"$JOBS" build_libs >"$WORK/openssl-make.log" 2>&1
-  make install_dev >>"$WORK/openssl-make.log" 2>&1 ) \
-	|| { sb_dump_log "$WORK/openssl-make.log"; sb_dump_log "$WORK/openssl-configure.log"; exit 1; }
+sb_dep_zlib
+sb_dep_openssl
 
 # --------------------------------------------------------------------- curl
 # Only libcurl is wanted, but the whole thing is built the way packages/curl
@@ -73,12 +30,8 @@ JOBS="$(nproc 2>/dev/null || echo 2)"
 # packages/curl: none of libidn2, libpsl, zstd, brotli or nghttp2 earns its own
 # cross-build for fetching a repository onto a set-top box.
 #
-# The CA paths are compiled in because the alternative is worse: with only
-# --with-ca-fallback, curl falls back to OpenSSL's built-in default, which is
-# $DEP_PREFIX/ssl -- a directory on the build machine that will never exist on
-# a device. Naming the conventional locations gives git somewhere real to look
-# first. When a box has neither, the failure is the same clear "unable to get
-# local issuer certificate" as before, and README-GIT says which knob fixes it.
+# The CA paths are the ones packages/curl names, for the reason given there.
+# When a box has neither, README-GIT says which knob fixes it.
 # shellcheck disable=SC2154
 ( cd "$SRC_curl"
   ./configure --build="$SB_BUILD_TRIPLE" --host="$SB_HOST_TRIPLE" \
@@ -94,7 +47,7 @@ JOBS="$(nproc 2>/dev/null || echo 2)"
 	--disable-ldap --disable-ldaps \
 	LIBS="$SB_TARGET_LIBS" \
 	>"$WORK/curl-configure.log" 2>&1
-  make -j"$JOBS" LDFLAGS="$LDFLAGS -XCClinker -static -L$DEP_PREFIX/lib" \
+  make -j"$SB_JOBS" LDFLAGS="$LDFLAGS -XCClinker -static -L$DEP_PREFIX/lib" \
 	>"$WORK/curl-make.log" 2>&1
   make install >>"$WORK/curl-make.log" 2>&1 ) \
 	|| { sb_dump_log "$WORK/curl-make.log"; sb_dump_log "$WORK/curl-configure.log"; exit 1; }
@@ -216,7 +169,7 @@ grep -q 'PROGRAM_OBJS += http-fetch\.o' Makefile && {
 #
 #  uname_S is the host's, and both host and target are Linux, so the platform
 #  block in config.mak.uname is already the right one and is left alone.
-make -j"$JOBS" \
+make -j"$SB_JOBS" \
 	prefix=/ \
 	gitexecdir=libexec/git-core \
 	template_dir=share/git-core/templates \

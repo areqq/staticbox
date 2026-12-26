@@ -14,22 +14,24 @@
 # x86_64 before choosing: the Tailscale stack is 12.4 MiB of a 22.0 MiB binary
 # and 167 of the 586 Go packages, taking the tarball from 8.7 MB to 3.9 MB.
 #
-# What it costs: no peer-to-peer path, so every transfer goes through a relay,
-# and `croc ssh` -- the collaborative terminal -- is gone, because it shares
-# the same build constraint. `--transport derp` downgrades to the relay with a
+# (Those are 11.5.3's numbers; the proportion is what decided it.)
+#
+# What it costs: no hole-punched path between two networks, so a transfer that
+# is not on one LAN goes through a relay, and `croc ssh` -- the collaborative
+# terminal -- is gone, because it shares the same build constraint. `--transport derp` downgrades to the relay with a
 # warning rather than failing.
 #
-# What it buys beyond the size: the far end never learns your address, because
-# there is no direct connection for it to learn it from. On a device whose
-# /tmp is RAM, 4.8 MB saved is worth more than a transport that may not
-# negotiate through its NAT anyway.
+# On a device whose /tmp is RAM, 4.8 MB saved is worth more than a transport
+# that may not negotiate through its NAT anyway. It is not a privacy measure:
+# the ends still exchange their addresses, public and local, to try a direct
+# connection (sendExternalIP and the "ips?" request in src/croc/croc.go).
 #
 # Fully static without asking, because CGO is off on this backend.
 PKG=croc
-VERSION=11.5.3
+VERSION=11.7.5
 REVISION=1
-SOURCE=https://github.com/schollz/croc/archive/refs/tags/v11.5.3.tar.gz
-SHA256=194ec2494f1801d7baa597d30ab6571f4a25f645cf0527aa7a4b66cd5b7a6fa8
+SOURCE=https://github.com/schollz/croc/archive/refs/tags/v11.7.5.tar.gz
+SHA256=431ac4c914ee8dd4ff4a0557a683000da47c5a7dcdb4f22a8a99ea48cf717e99
 TOOLCHAIN=go
 # No armv7-neon, for the reason packages/speedtest gives: Go's GOARM=7 has no
 # NEON variant, so that build would be byte-identical to armv7, and it could
@@ -37,4 +39,4 @@ TOOLCHAIN=go
 TARGETS='x86_64 i686 armv5 armv7 aarch64 mips mipsel'
 
 SMOKE='--version'
-SMOKE_EXPECT='11.5.3'
+SMOKE_EXPECT='11.7.5'

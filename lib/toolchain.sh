@@ -17,8 +17,8 @@
 # has usually changed directory by the time they are needed.
 : "${SB_LIB_DIR:?SB_LIB_DIR must be set to the directory holding lib/toolchain.sh}"
 
-SB_ZIG_VER="${SB_ZIG_VER:-0.17.0}"
-SB_GO_VER="${SB_GO_VER:-1.27.1}"
+SB_ZIG_VER="${SB_ZIG_VER:-0.17.1}"
+SB_GO_VER="${SB_GO_VER:-1.27.5}"
 SB_TC_VER="${SB_TC_VER:-2025.08-1}"
 SB_BOOTLIN_BASE='https://toolchains.bootlin.com/downloads/releases/toolchains'
 
@@ -26,11 +26,13 @@ SB_BOOTLIN_BASE='https://toolchains.bootlin.com/downloads/releases/toolchains'
 # its sums added here; an unpinned download is not accepted.
 sb__zig_sha() {
 	case "$SB_ZIG_VER::$1" in
+		0.17.1::x86_64)  printf '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a\n' ;;
+		0.17.1::aarch64) printf 'a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795\n' ;;
 		0.17.0::x86_64)  printf '1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026\n' ;;
 		0.17.0::aarch64) printf '9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8\n' ;;
-		# 0.16.0 is kept so SB_ZIG_VER=0.16.0 still builds: the shims below are
-		# written against defects it has, and comparing the two is how anyone
-		# finds out whether a shim is still earning its place.
+		# The older ones are kept so that SB_ZIG_VER=0.17.0 still builds: comparing
+		# two compilers is how anyone finds out whether a shim below is still
+		# earning its place.
 		0.16.0::x86_64)  printf '70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00\n' ;;
 		0.16.0::aarch64) printf 'ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17\n' ;;
 		*) return 1 ;;
@@ -41,10 +43,43 @@ sb__zig_sha() {
 # needs its sums added here before it can be used.
 sb__go_sha() {
 	case "$SB_GO_VER::$1" in
-		1.27.1::amd64) printf '63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445\n' ;;
-		1.27.1::arm64) printf '3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec\n' ;;
+		1.27.5::amd64) printf '174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91\n' ;;
+		1.27.5::arm64) printf '6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb\n' ;;
 		*) return 1 ;;
 	esac
+}
+
+# Pinned from the .sha256 Bootlin publishes beside each tarball, keyed by
+# release and toolchain slug.
+sb__bootlin_sha() {
+	case "$SB_TC_VER::$1" in
+		2025.08-1::x86-64)       printf '09fca3aa89540f1b01b5f4210d488cbeb00f522044c53e9989b1dd8a38076912\n' ;;
+		2025.08-1::x86-i686)     printf '3a340ebc386a057f5ddb24d8f4bbde07d2c013c99cebc02ac38565e2849bfda0\n' ;;
+		2025.08-1::armv5-eabi)   printf '8cdb4ad70c6b5a66427fa3315fe3ddde1c19c90232674dec59045e04d2a36cf1\n' ;;
+		2025.08-1::armv7-eabihf) printf '2f3a34458c3a8b961bd09f89669130fcdc4c1dbc6e31ada720527e4ad3741c11\n' ;;
+		2025.08-1::aarch64)      printf 'defba831ffa1175236f137069333e21ed46d4d19feb5080a90cf248b6fc2cb08\n' ;;
+		2025.08-1::mips32)       printf '35b434d3ae1a46065d9e37de56b71bcf0e72bcda652f96d185e51dbea7ef045c\n' ;;
+		2025.08-1::mips32el)     printf '12a5e2f50b94b5c619730914db380ce9679798fb3c7460a40d480f77bb50628f\n' ;;
+		*) return 1 ;;
+	esac
+}
+
+# sb__tc_download <url> <sha256> <dir> -- fetch a toolchain, check it, and
+# unpack it so that <dir> appears only when complete. Everything happens in a
+# directory of this process's own, so two builds started together cannot trip
+# over each other's half-written download.
+sb__tc_download() {
+	sb__tmp="$(mktemp -d "$3.tmp.XXXXXX")" || die "cannot create a directory beside $3"
+	mkdir "$sb__tmp/x"
+	log "fetching $(basename "$1")"
+	curl -fsSL --retry 5 --retry-delay 2 -o "$sb__tmp/a" "$1" \
+		|| { rm -rf "${sb__tmp:?}"; die "download failed: $1"; }
+	printf '%s  %s\n' "$2" "$sb__tmp/a" | sha256sum -c --quiet - >/dev/null 2>&1 \
+		|| { rm -rf "${sb__tmp:?}"; die "checksum mismatch: $1"; }
+	tar xf "$sb__tmp/a" -C "$sb__tmp/x" --strip-components=1 \
+		|| { rm -rf "${sb__tmp:?}"; die "cannot unpack $1"; }
+	mv -T "$sb__tmp/x" "$3" 2>/dev/null || [ -d "$3" ] || die "cannot move $3 into place"
+	rm -rf "${sb__tmp:?}"
 }
 
 # Flags that every target gets, whatever the backend. -Os plus section
@@ -83,36 +118,27 @@ sb__zig_fetch() {
 	sb__name="zig-$sb__host-linux-$SB_ZIG_VER"
 	sb__dir="$sb__cache/$sb__name"
 	if [ ! -x "$sb__dir/zig" ]; then
-		log "fetching $sb__name"
 		mkdir -p "$sb__cache"
-		curl -fsSL -o "$sb__cache/$sb__name.tar.xz" \
-			"https://ziglang.org/download/$SB_ZIG_VER/$sb__name.tar.xz" \
-			|| die 'zig download failed'
-		printf '%s  %s\n' "$sb__sha" "$sb__cache/$sb__name.tar.xz" | sha256sum -c --quiet - \
-			|| die 'zig tarball checksum mismatch'
-		tar xf "$sb__cache/$sb__name.tar.xz" -C "$sb__cache"
-		rm -f "$sb__cache/$sb__name.tar.xz"
+		sb__tc_download "https://ziglang.org/download/$SB_ZIG_VER/$sb__name.tar.xz" \
+			"$sb__sha" "$sb__dir"
 	fi
 	[ -x "$sb__dir/zig" ] || die "zig not found at $sb__dir/zig after unpacking"
 	printf '%s\n' "$sb__dir/zig"
 }
 
 # sb__bootlin_fetch <cache_dir> <target> -> toolchain bin/ prefix, downloading
-# if needed. Bootlin publishes no checksum file per tarball, so integrity rests
-# on HTTPS plus the pinned release version.
+# if needed.
 sb__bootlin_fetch() {
 	sb__cache="$1"; sb__tgt="$2"
 	sb__slug="$(sb_target_field "$sb__tgt" bootlin_tc)"
 	sb__name="$sb__slug--musl--stable-$SB_TC_VER"
 	sb__dir="$sb__cache/$sb__name"
 	if [ ! -d "$sb__dir" ]; then
-		log "fetching toolchain $sb__name"
+		sb__sha="$(sb__bootlin_sha "$sb__slug")" \
+			|| die "no pinned Bootlin $SB_TC_VER checksum for $sb__slug"
 		mkdir -p "$sb__cache"
-		curl -fsSL -o "$sb__cache/$sb__name.tar.xz" \
-			"$SB_BOOTLIN_BASE/$sb__slug/tarballs/$sb__name.tar.xz" \
-			|| die 'toolchain download failed'
-		tar xf "$sb__cache/$sb__name.tar.xz" -C "$sb__cache"
-		rm -f "$sb__cache/$sb__name.tar.xz"
+		sb__tc_download "$SB_BOOTLIN_BASE/$sb__slug/tarballs/$sb__name.tar.xz" \
+			"$sb__sha" "$sb__dir"
 	fi
 	sb__gcc="$(ls "$sb__dir/bin/"*-linux*-gcc 2>/dev/null | head -1)"
 	[ -n "$sb__gcc" ] || die "no gcc found in $sb__dir/bin"
@@ -129,19 +155,13 @@ sb__go_fetch() {
 	esac
 	sb__sha="$(sb__go_sha "$sb__ghost")" || die "no pinned Go $SB_GO_VER checksum for $sb__ghost"
 	sb__dir="$sb__cache/go-$SB_GO_VER-$sb__ghost"
-	if [ ! -x "$sb__dir/go/bin/go" ]; then
-		log "fetching go$SB_GO_VER.linux-$sb__ghost"
-		mkdir -p "$sb__dir"
-		curl -fsSL -o "$sb__cache/go.tar.gz" \
-			"https://go.dev/dl/go$SB_GO_VER.linux-$sb__ghost.tar.gz" \
-			|| die 'go download failed'
-		printf '%s  %s\n' "$sb__sha" "$sb__cache/go.tar.gz" | sha256sum -c --quiet - \
-			|| die 'go tarball checksum mismatch'
-		tar xf "$sb__cache/go.tar.gz" -C "$sb__dir"
-		rm -f "$sb__cache/go.tar.gz"
+	if [ ! -x "$sb__dir/bin/go" ]; then
+		mkdir -p "$sb__cache"
+		sb__tc_download "https://go.dev/dl/go$SB_GO_VER.linux-$sb__ghost.tar.gz" \
+			"$sb__sha" "$sb__dir"
 	fi
-	[ -x "$sb__dir/go/bin/go" ] || die "go not found at $sb__dir/go/bin/go after unpacking"
-	printf '%s\n' "$sb__dir/go"
+	[ -x "$sb__dir/bin/go" ] || die "go not found at $sb__dir/bin/go after unpacking"
+	printf '%s\n' "$sb__dir"
 }
 
 # sb__shim_object <cache_dir> <target> <name> <cc> <cflags> -> path to a
@@ -154,16 +174,20 @@ sb__go_fetch() {
 # installed, and is skipped with a note when it is not.
 sb__shim_object() {
 	sb__sc="$1"; sb__st="$2"; sb__sn="$3"; sb__scc="$4"; sb__scf="$5"
-	sb__sdir="$sb__sc/shims/$sb__st"
-	sb__sobj="$sb__sdir/$sb__sn.o"
 	sb__ssrc="$SB_LIB_DIR/shims/$sb__sn.c"
 	[ -f "$sb__ssrc" ] || die "missing shim source: $sb__ssrc"
+	# Kept under a key of everything that shapes it. Keyed by target alone, an
+	# edited shim or a new compiler silently went on using the old object.
+	sb__skey="$({ printf '%s\n' "$SB_ZIG_VER" "$sb__scf"
+		cat "$sb__ssrc" "$SB_LIB_DIR/shims/$sb__sn-test.c"; } | sha256sum | cut -c1-16)"
+	sb__sdir="$sb__sc/shims/$sb__st-$sb__skey"
+	sb__sobj="$sb__sdir/$sb__sn.o"
 
 	if [ ! -f "$sb__sobj" ]; then
 		mkdir -p "$sb__sdir"
 		log "building the $sb__sn shim for $sb__st"
 		# shellcheck disable=SC2086  # $sb__scf is a flag list on purpose
-		"$sb__scc" -c $sb__scf -o "$sb__sobj" "$sb__ssrc" \
+		"$sb__scc" -c $sb__scf -o "$sb__sdir/untested.o" "$sb__ssrc" \
 			|| die "$sb__sn shim failed to compile for $sb__st"
 
 		sb__stest="$SB_LIB_DIR/shims/$sb__sn-test.c"
@@ -178,10 +202,11 @@ sb__shim_object() {
 				"$sb__sqemu" -cpu "$sb__sqcpu" "$sb__sdir/$sb__sn-test" >/dev/null 2>&1
 			else
 				"$sb__sqemu" "$sb__sdir/$sb__sn-test" >/dev/null 2>&1
-			fi || { rm -f "$sb__sobj"; die "$sb__sn shim test failed for $sb__st"; }
+			fi || die "$sb__sn shim test failed for $sb__st"
 		elif [ -f "$sb__stest" ]; then
 			log "$sb__sqemu not installed: skipping the $sb__sn shim test"
 		fi
+		mv "$sb__sdir/untested.o" "$sb__sobj"
 	fi
 	printf '%s\n' "$sb__sobj"
 }
@@ -211,6 +236,16 @@ sb_tc_setup() {
 	CFLAGS="$(sb_tc_flags "$SB_TARGET" "$SB_BACKEND")" || die "cannot build flags for $SB_TARGET/$SB_BACKEND"
 	CXXFLAGS="$CFLAGS"
 	LDFLAGS="$SB_COMMON_LDFLAGS"
+
+	# Which compiler, exactly. It goes into the MANIFEST: "zig" alone cannot
+	# reproduce anything once two releases of it have been used.
+	case "$SB_BACKEND" in
+		zig)     SB_TOOLCHAIN_ID="zig $SB_ZIG_VER" ;;
+		bootlin) SB_TOOLCHAIN_ID="bootlin $SB_TC_VER" ;;
+		go)      SB_TOOLCHAIN_ID="go $SB_GO_VER" ;;
+		*)       SB_TOOLCHAIN_ID="$SB_BACKEND" ;;
+	esac
+	export SB_TOOLCHAIN_ID
 
 	case "$SB_BACKEND" in
 	zig)
@@ -257,7 +292,10 @@ sb_tc_setup() {
 		# an archive: LDFLAGS lands before the object files on most link lines,
 		# and an archive there is only scanned for what is already undefined at
 		# that point -- an ordering an object does not depend on.
-		sb__shims=''
+		#
+		# urandom goes to every target: getrandom() is newer than the kernels
+		# on these devices, and git, for one, has no fallback of its own.
+		sb__shims="$(sb__shim_object "$sb__cache" "$SB_TARGET" urandom "$CC" "$CFLAGS -fno-builtin")"
 		case "$SB_TARGET" in
 		mips|mipsel)
 			# zig 0.16 supplies a pipe() that uses the ordinary pointer
@@ -267,14 +305,14 @@ sb_tc_setup() {
 			# 0. Code testing `< 0` survives; code testing `!= 0` does not, and
 			# the damage is quiet -- a session that opens, authenticates and
 			# produces no output.
-			sb__shims="$(sb__shim_object "$sb__cache" "$SB_TARGET" mips-o32-pipe "$CC" "$CFLAGS")"
+			sb__shims="$sb__shims $(sb__shim_object "$sb__cache" "$SB_TARGET" mips-o32-pipe "$CC" "$CFLAGS")"
 			;;
 		armv5)
 			# ARMv5 has no LDREX/STREX, so clang emits calls to the legacy
 			# __sync_* libcalls, which zig's compiler-rt does not implement --
 			# while zig's own allocator, which backs malloc, calls three of
 			# them. Without these the link simply fails.
-			sb__shims="$(sb__shim_object "$sb__cache" "$SB_TARGET" arm-pre-v6-sync "$CC" "$CFLAGS -fno-builtin")"
+			sb__shims="$sb__shims $(sb__shim_object "$sb__cache" "$SB_TARGET" arm-pre-v6-sync "$CC" "$CFLAGS -fno-builtin")"
 			;;
 		esac
 		# Appended to LDFLAGS, which is right for build systems that use it
@@ -383,11 +421,17 @@ sb_tc_setup() {
 		GOARCH="$(sb_target_field "$SB_TARGET" go_arch)"
 		[ -n "$GOARCH" ] || die "$SB_TARGET has no GOARCH in the matrix"
 		CGO_ENABLED='0'
+		# local: a go.mod asking for a newer Go must fail here rather than
+		# fetch a toolchain nobody pinned. buildvcs: sources are unpacked
+		# inside this repository, so Go would stamp a staticbox commit into
+		# someone else's binary as its revision.
+		GOTOOLCHAIN='local'
+		GOFLAGS='-trimpath -buildvcs=false'
 		# GOARM / GOMIPS / GO386 for this target, exported by name.
 		for sb__kv in $(sb_target_field "$SB_TARGET" go_env); do
 			export "${sb__kv?}"
 		done
-		export GOROOT GOPATH GOCACHE GO GOOS GOARCH CGO_ENABLED
+		export GOTOOLCHAIN GOFLAGS GOROOT GOPATH GOCACHE GO GOOS GOARCH CGO_ENABLED
 		# Nothing C-shaped is meaningful here, and leaving stale values around
 		# would let a recipe pick up a compiler that cannot build for this target.
 		CC=''; CXX=''; AR=''; RANLIB=''; STRIP=''

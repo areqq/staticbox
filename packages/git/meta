@@ -22,23 +22,17 @@
 # soft-float MIPS toolchain, so a bootlin build is hard-float and takes SIGILL
 # on a MIPS part with no FPU.
 PKG=git
-VERSION=2.55.0
+VERSION=2.98.0
 REVISION=1
-SOURCE=https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.55.0.tar.xz
-SHA256=457fdb04dc8728e007d4688695e6912e6f680727920f2a40bf11eacc17505357
+SOURCE=https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.98.0.tar.xz
+SHA256=e47d8a27b093a7f1c3bb7dd0b11af9a9f187b14b62349033f45e7e3c7ad15725
 TOOLCHAIN=zig
 TARGETS=all
 
 DEPS='zlib openssl curl'
-DEP_SOURCE_zlib=https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
-DEP_SHA256_zlib=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
-DEP_SOURCE_openssl=https://github.com/openssl/openssl/releases/download/openssl-3.0.16/openssl-3.0.16.tar.gz
-DEP_SHA256_openssl=57e03c50feab5d31b152af2b764f10379aecd8ee92f16c985983ce4a99f7ef86
-DEP_SOURCE_curl=https://curl.se/download/curl-8.18.0.tar.xz
-DEP_SHA256_curl=40df79166e74aa20149365e11ee4c798a46ad57c34e4f68fd13100e2c9a91946
 
 SMOKE='--version'
-SMOKE_EXPECT='git version 2.55.0'
+SMOKE_EXPECT='git version 2.98.0'
 
 # The other executables that land in bin/. None of them takes --version: each
 # prints its own usage or refusal and exits, which is a working binary, so the

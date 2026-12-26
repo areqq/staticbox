@@ -13,8 +13,8 @@ set -eu
 # Helpers the driver cannot hand over through the environment: a recipe is a
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
+. "$SB_LIB_DIR/recipes.sh"
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 
 # MIPS32's missing 64-bit atomics come from the toolchain as SB_TARGET_LIBS
 # (-latomic there), passed as LIBS so autoconf places it after the objects.
@@ -28,48 +28,16 @@ NMAP_LDFLAGS="$LDFLAGS"
 # in meta, which the linter has no way to see.
 # shellcheck disable=SC2154
 if [ "$VARIANT" = 'full' ]; then
-	# ---------------------------------------------------------- OpenSSL
-	# linux-generic32: plain C, no assembly, so the cross is unconditional.
-	#
-	# Three things here are not obvious:
-	#
-	#  * CC and friends must be unset. Configure appends
-	#    --cross-compile-prefix to whatever CC already says, so leaving it set
-	#    produces <triple>-<triple>-gcc and a "not found".
-	#
-	#  * `no-docs` does not exist in 3.0.x. Passing it makes Configure stop
-	#    with "Unsupported options".
-	#
-	#  * build_libs plus install_dev, never install_sw. The openssl application
-	#    is not wanted here and on MIPS32 it fails to link over __atomic_*
-	#    anyway; install_dev gives the headers, the .a files and the pkgconfig.
-	# Configured through CC rather than --cross-compile-prefix: the prefix
-	# option builds its own "<triple>-gcc" and calls it directly, which
-	# bypasses our compiler wrapper and leaves OpenSSL's objects at the
-	# toolchain's default ISA. Naming CC keeps every object on one compiler.
-	#
-	# no-threads because OpenSSL's threading layer calls __atomic_is_lock_free
-	# and __atomic_fetch_or_8, which on MIPS32 live in libatomic; nmap does not
-	# need OpenSSL to be thread-safe here.
-	( cd "$SRC_openssl"
-	  unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
-	  ./Configure linux-generic32 no-shared no-dso no-engine no-tests no-async \
-		no-threads \
-		--prefix="$DEP_PREFIX" --openssldir="$DEP_PREFIX/ssl" \
-		CC="$CC" AR="$AR" RANLIB="$RANLIB" \
-		>"$WORK/openssl-configure.log" 2>&1
-	  make -j"$JOBS" build_libs >"$WORK/openssl-make.log" 2>&1
-	  make install_dev >>"$WORK/openssl-make.log" 2>&1 ) \
-		|| { sb_dump_log "$WORK/openssl-make.log"; sb_dump_log "$WORK/openssl-configure.log"; exit 1; }
+	sb_dep_openssl
 
 	# ---------------------------------------------------------- libssh2
 	( cd "$SRC_libssh2"
-	  ./configure --build="$SB_BUILD_TRIPLE" --build="$SB_BUILD_TRIPLE" --host="$SB_HOST_TRIPLE" --prefix="$DEP_PREFIX" \
+	  ./configure --build="$SB_BUILD_TRIPLE" --host="$SB_HOST_TRIPLE" --prefix="$DEP_PREFIX" \
 		--disable-shared --enable-static --disable-examples-build \
 		--with-crypto=openssl --with-libssl-prefix="$DEP_PREFIX" \
 		CC="$CC" CFLAGS="$CFLAGS -I$DEP_PREFIX/include" LDFLAGS="-L$DEP_PREFIX/lib" \
 		>"$WORK/libssh2-configure.log" 2>&1
-	  make -j"$JOBS" >"$WORK/libssh2-make.log" 2>&1
+	  make -j"$SB_JOBS" >"$WORK/libssh2-make.log" 2>&1
 	  make install >>"$WORK/libssh2-make.log" 2>&1 ) \
 		|| { sb_dump_log "$WORK/libssh2-make.log"; sb_dump_log "$WORK/libssh2-configure.log"; exit 1; }
 
@@ -104,7 +72,7 @@ export ac_cv_linux_vers=2
 sed -i 's/^all: static.*/all: static/'            libz/Makefile
 sed -i 's/^all: libpcap.a shared/all: libpcap.a/' libpcap/Makefile
 
-make -j"$JOBS" >"$WORK/make.log" 2>&1 \
+make -j"$SB_JOBS" >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 [ -f nmap ] || { printf 'nmap binary was not produced\n' >&2; exit 1; }
@@ -114,11 +82,13 @@ cp nmap "$OUT/bin/nmap"
 chmod 755 "$OUT/bin/nmap"
 
 # nmap is useless without its data files: the service probes, the OS
-# fingerprints and the NSE scripts all live outside the binary.
+# fingerprints and the NSE scripts all live outside the binary. So does
+# nse_main.lua, the script engine itself: without it every --script, -sC and -A
+# ends in "could not locate nse_main.lua".
 mkdir -p "$OUT/share/nmap"
 for f in nmap-services nmap-protocols nmap-rpc nmap-mac-prefixes \
-	nmap-os-db nmap-service-probes nmap-payloads; do
-	[ -f "$f" ] && cp "$f" "$OUT/share/nmap/"
+	nmap-os-db nmap-service-probes nse_main.lua; do
+	cp "$f" "$OUT/share/nmap/"
 done
 [ -d scripts ] && cp -r scripts "$OUT/share/nmap/"
 [ -d nselib ] && cp -r nselib "$OUT/share/nmap/"

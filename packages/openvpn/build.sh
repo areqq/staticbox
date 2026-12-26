@@ -11,7 +11,6 @@ set -eu
 # separate process, so shell functions do not cross into it.
 . "$SB_LIB_DIR/log.sh"
 
-JOBS="$(nproc 2>/dev/null || echo 2)"
 
 # ------------------------------------------------------------------- mbedTLS
 # `make lib`, not `make install`. The install target depends on no_test, which
@@ -28,7 +27,7 @@ JOBS="$(nproc 2>/dev/null || echo 2)"
 # shellcheck disable=SC2154
 ( cd "$SRC_mbedtls"
   CFLAGS="$CFLAGS" LDFLAGS="$LDFLAGS" \
-	make -j"$JOBS" lib CC="$CC" AR="$AR" >"$WORK/mbedtls-make.log" 2>&1 ) \
+	make -j"$SB_JOBS" lib CC="$CC" AR="$AR" >"$WORK/mbedtls-make.log" 2>&1 ) \
 	|| { sb_dump_log "$WORK/mbedtls-make.log"; exit 1; }
 
 mkdir -p "$DEP_PREFIX/include" "$DEP_PREFIX/lib"
@@ -58,7 +57,7 @@ done
 	--prefix="$DEP_PREFIX" --disable-shared --enable-static \
 	--without-python --without-python3 --disable-cap-audit \
 	>"$WORK/libcapng-configure.log" 2>&1
-  make -j"$JOBS" -C src >"$WORK/libcapng-make.log" 2>&1 ) \
+  make -j"$SB_JOBS" -C src >"$WORK/libcapng-make.log" 2>&1 ) \
 	|| { sb_dump_log "$WORK/libcapng-make.log"
 	     sb_dump_log "$WORK/libcapng-configure.log"
 	     sb_dump_log "$WORK/libcapng-autogen.log"; exit 1; }
@@ -128,7 +127,7 @@ export GIT_CEILING_DIRECTORIES
 	>"$WORK/configure.log" 2>&1 \
 	|| { sb_dump_log "$WORK/configure.log"; exit 1; }
 
-make -j"$JOBS" >"$WORK/make.log" 2>&1 \
+make -j"$SB_JOBS" >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log"; exit 1; }
 
 BIN='src/openvpn/openvpn'

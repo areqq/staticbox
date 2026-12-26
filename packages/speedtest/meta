@@ -7,7 +7,7 @@
 # SHA-256, and the module's own go.sum pins every dependency below it.
 PKG=speedtest
 VERSION=1.8.3
-REVISION=1
+REVISION=2
 SOURCE=https://github.com/showwin/speedtest-go/archive/refs/tags/v1.8.3.tar.gz
 SHA256=48d01137468da9d419a3940a652803dafd8a6820abcd985b85c9d0c86b417ba3
 TOOLCHAIN=go

@@ -8,12 +8,12 @@
 # One binary is both ends: `iperf3 -s` on one machine, `iperf3 -c <host>` on
 # the other.
 PKG=iperf3
-VERSION=3.21
+VERSION=3.22.2
 REVISION=1
-SOURCE=https://github.com/esnet/iperf/releases/download/3.21/iperf-3.21.tar.gz
-SHA256=656e4405ebd620121de7ceca3eaf43a88f79ea1b857d041a6a0b1314801acdd8
+SOURCE=https://github.com/esnet/iperf/releases/download/3.22.2/iperf-3.22.2.tar.gz
+SHA256=b9c1cc6c7e16152e0fff7921bd3a88d9d242c4670edf4df6ef815e89d9b260a4
 TOOLCHAIN=zig
 TARGETS=all
 
 SMOKE='--version'
-SMOKE_EXPECT='iperf 3.21'
+SMOKE_EXPECT='iperf 3.22.2'

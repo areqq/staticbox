@@ -97,7 +97,7 @@ if [ -n "${SB_SHIM_SOURCES:-}" ]; then
 	export LDFLAGS
 fi
 
-make -j"$(nproc 2>/dev/null || echo 2)" HOSTCC=cc CC="$CC" \
+make -j"$SB_JOBS" HOSTCC=cc CC="$CC" \
 	SKIP_STRIP=y busybox >"$WORK/make.log" 2>&1 \
 	|| { sb_dump_log "$WORK/make.log" 40; exit 1; }
 

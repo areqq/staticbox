@@ -86,11 +86,28 @@ sb_verify_isa() {
 		readelf -A "$sb__bin" 2>/dev/null | grep -q 'Tag_Advanced_SIMD_arch' || {
 			warn "$sb__bin: no SIMD attribute, but $sb__tgt targets crypto extensions"; return 1; }
 		return 0 ;;
+	arm-v5)
+		# qemu's arm926 traps on a newer instruction only if it is reached, and
+		# a smoke test reaches very little. The recorded architecture covers
+		# every object that went in. Go records none, and says GOARM=5 instead.
+		sb__attr="$(readelf -A "$sb__bin" 2>/dev/null)"
+		sb__cpu="$(printf '%s\n' "$sb__attr" | sed -n 's/.*Tag_CPU_arch: *//p' | head -1)"
+		case "$sb__cpu" in
+			''|v4|v4T|v5T|v5TE|v5TEJ) : ;;
+			*) warn "$sb__bin: built for ARM$sb__cpu, but $sb__tgt is ARMv5"; return 1 ;;
+		esac
+		printf '%s\n' "$sb__attr" | grep -qE 'Tag_(FP_arch|Advanced_SIMD_arch|ABI_VFP_args)' && {
+			warn "$sb__bin: uses the FPU, but $sb__tgt is soft-float"; return 1; }
+		return 0 ;;
 	mips32r1)
 		# EF_MIPS_ARCH lives in the header Flags. r2 there means the binary
 		# will trap on a BMIPS5000.
 		readelf -h "$sb__bin" 2>/dev/null | grep '^ *Flags:' | grep -q 'mips32r2' && {
 			warn "$sb__bin: encoded as mips32r2, which traps on BCM7356 -- $sb__tgt needs r1"; return 1; }
+		# One float ABI per target. Hard-float is a SIGILL on a part with no
+		# FPU, and qemu emulates one, so running it would prove nothing.
+		readelf -A "$sb__bin" 2>/dev/null | grep -q 'FP ABI: *Soft float' || {
+			warn "$sb__bin: not soft-float, which $sb__tgt is"; return 1; }
 		return 0 ;;
 	*) warn "unknown isa gate: $sb__gate"; return 1 ;;
 	esac
@@ -109,14 +126,19 @@ sb_verify_runs() {
 	sb__qcpu="$(sb_target_field "$sb__tgt" qemu_cpu)" || return 1
 	command -v "$sb__qemu" >/dev/null 2>&1 || { warn "$sb__qemu is not installed"; return 1; }
 
+	# Bounded, because a hang under qemu-mipsel has happened twice here on code
+	# that was correct, and an unbounded one costs a runner its six hours.
+	# stdin is closed so that nothing sits waiting to be typed at.
+	sb__rc=0
 	if [ -n "$sb__qcpu" ]; then
-		sb__outp="$("$sb__qemu" -cpu "$sb__qcpu" "$sb__bin" "$@" 2>&1 || true)"
+		sb__outp="$(timeout 60 "$sb__qemu" -cpu "$sb__qcpu" "$sb__bin" "$@" 2>&1 </dev/null)" || sb__rc=$?
 	else
-		sb__outp="$("$sb__qemu" "$sb__bin" "$@" 2>&1 || true)"
+		sb__outp="$(timeout 60 "$sb__qemu" "$sb__bin" "$@" 2>&1 </dev/null)" || sb__rc=$?
 	fi
+	[ "$sb__rc" -ne 124 ] || { warn "$sb__bin hung under $sb__qemu"; return 1; }
 
 	case "$sb__outp" in
-		*'Illegal instruction'*|*'could not open'*|*'Invalid ELF'*|*'unsupported'*)
+		*'Illegal instruction'*|*'could not open'*|*'Invalid ELF'*|*'unsupported'*|*'uncaught target signal'*)
 			warn "$sb__bin failed under $sb__qemu: $sb__outp"; return 1 ;;
 	esac
 	if [ -n "${SMOKE_EXPECT:-}" ]; then
@@ -126,6 +148,32 @@ sb_verify_runs() {
 		esac
 	fi
 	return 0
+}
+
+# sb_verify_clean <binary> <build dir> -- no trace of the build machine.
+#
+# A path compiled in from here is a path that exists on no device. That is how
+# a released curl came to look for its CA certificates in /home/runner/work,
+# and could not verify a single https server.
+sb_verify_clean() {
+	if LC_ALL=C grep -qaF -- "$2" "$1"; then
+		warn "$1 contains the build directory:"
+		strings -a "$1" 2>/dev/null | grep -F -- "$2" | cut -c1-200 | head -5 >&2
+		return 1
+	fi
+}
+
+# sb_verify_tree <staged dir> <target> <build dir> -- the checks that need no
+# running, over every ELF file in the tree and not only what is in bin/. git's
+# https helper lives in libexec and is as able to be wrong as git itself. Hard
+# links are looked at once.
+sb_verify_tree() {
+	find "$1" -type f -printf '%i %p\n' | sort -u -k1,1n | cut -d' ' -f2- > "$3/files"
+	while IFS= read -r sb__f; do
+		readelf -h "$sb__f" >/dev/null 2>&1 || continue
+		sb_verify_static "$sb__f" && sb_verify_elf "$sb__f" "$2" \
+			&& sb_verify_isa "$sb__f" "$2" && sb_verify_clean "$sb__f" "$3" || return 1
+	done < "$3/files"
 }
 
 # sb_verify <binary> <target> [smoke args...] -- all four, cheapest first.

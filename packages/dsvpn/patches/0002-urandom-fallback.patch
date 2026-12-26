@@ -1,0 +1,24 @@
+# getrandom arrived in Linux 3.17. On a 2.6.32 or 3.13 box the system call
+# answers ENOSYS and dsvpn aborts before it has sent a byte. Called through the
+# C library instead of by number, it reaches lib/shims/urandom.c, which falls
+# back to /dev/urandom. No random bytes at all still means abort: there is no
+# third source worth trusting with a key exchange.
+--- a/src/charm.c
++++ b/src/charm.c
+@@ -11,6 +11,7 @@
+ #ifndef _GNU_SOURCE
+ #define _GNU_SOURCE
+ #endif
++#include <sys/random.h>
+ #include <sys/syscall.h>
+ #include <unistd.h>
+ #endif
+@@ -432,7 +433,7 @@
+ void uc_randombytes_buf(void *buf, size_t len)
+ {
+ #ifdef __linux__
+-    if ((size_t) syscall(SYS_getrandom, buf, (int) len, 0) != len) {
++    if ((size_t) getrandom(buf, len, 0) != len) {
+         abort();
+     }
+ #else

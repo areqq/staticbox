@@ -12,6 +12,7 @@
 #   SB_CACHE_DIR     toolchains and sources   (default: ./.cache)
 #   SB_OUT_DIR       where tarballs land      (default: ./out)
 #   SB_WORK_DIR      scratch                  (default: ./.build)
+#   SB_JOBS          parallel compile jobs    (default: one per CPU)
 
 set -eu
 
@@ -24,6 +25,7 @@ SB_LIB_DIR="$HERE/lib"
 export SB_LIB_DIR
 
 . "$HERE/targets.sh"
+. "$HERE/deps.sh"
 . "$HERE/lib/log.sh"
 . "$HERE/lib/toolchain.sh"
 . "$HERE/lib/fetch.sh"
@@ -34,6 +36,8 @@ PACKAGES_DIR="${SB_PACKAGES_DIR:-$HERE/packages}"
 CACHE_DIR="${SB_CACHE_DIR:-$HERE/.cache}"
 OUT_DIR="${SB_OUT_DIR:-$HERE/out}"
 WORK_DIR="${SB_WORK_DIR:-$HERE/.build}"
+SB_JOBS="${SB_JOBS:-$(nproc 2>/dev/null || echo 2)}"
+export SB_JOBS
 
 usage() {
 	printf 'usage: build <package> [target...] [--variant V] [--list]\n' >&2
@@ -71,7 +75,7 @@ for _t in $(sb_targets_all); do eval "TOOLCHAIN_$(printf '%s' "$_t" | tr '-' '_'
 # A package may override the backend for one target: TOOLCHAIN_<target>, with
 # any dash in the target name spelled as an underscore (TOOLCHAIN_armv7_neon).
 # This exists because a toolchain limitation is per (target, package), not per
-# package: zig 0.16 cannot link armv5 once a program calls malloc, since its
+# package: zig alone cannot link armv5 once a program calls malloc, since its
 # own allocator needs sub-word atomics that compiler-rt does not provide for
 # pre-ARMv6, while Bootlin's gcc has them through the kernel helpers.
 tc_for_target() {
@@ -122,6 +126,9 @@ fi
 # A package with variants and none requested builds every variant; one without
 # variants builds a single unnamed build.
 if [ -n "$WANT_VARIANT" ]; then
+	# shellcheck disable=SC2086  # a word list on purpose
+	printf '%s\n' $VARIANTS | grep -qxF -- "$WANT_VARIANT" \
+		|| die "$PKG_NAME has no variant '$WANT_VARIANT' (it has: ${VARIANTS:-none})"
 	BUILD_VARIANTS="$WANT_VARIANT"
 elif [ -n "$VARIANTS" ]; then
 	BUILD_VARIANTS="$VARIANTS"
@@ -129,10 +136,19 @@ else
 	BUILD_VARIANTS='_'
 fi
 
+# Absolute: recipes change directory, and the gate looks for this path inside
+# the binaries.
+mkdir -p "$CACHE_DIR" "$WORK_DIR"
+CACHE_DIR="$(CDPATH='' cd -- "$CACHE_DIR" && pwd)"
+WORK_DIR="$(CDPATH='' cd -- "$WORK_DIR" && pwd)"
+SB_DEP_CACHE="$CACHE_DIR/deps"
+export SB_DEP_CACHE
+
 SB_SOURCE_SHA="$SHA256"
+SB_SOURCE_URL="${SOURCE%% *}"
 SB_PKG_SMOKE="$SMOKE"
 SB_PKG_SMOKE_EXPECT="$SMOKE_EXPECT"
-export SB_SOURCE_SHA SMOKE_EXPECT
+export SB_SOURCE_SHA SB_SOURCE_URL SMOKE_EXPECT
 
 for TARGET in $BUILD_TARGETS; do
 	for VARIANT in $BUILD_VARIANTS; do
@@ -182,21 +198,37 @@ for TARGET in $BUILD_TARGETS; do
 			eval "dep_extra=\${DEPS_$VARIANT:-}"
 			dep_list="$dep_list $dep_extra"
 		fi
+		SB_DEP_LINES=''
 		for dep in $dep_list; do
 			dep_src=''; dep_sha=''
 			eval "dep_src=\${DEP_SOURCE_$dep:-}"
 			eval "dep_sha=\${DEP_SHA256_$dep:-}"
-			[ -n "$dep_src" ] || die "$PKG_NAME/meta declares dep $dep with no DEP_SOURCE_$dep"
-			[ -n "$dep_sha" ] || die "$PKG_NAME/meta declares dep $dep with no DEP_SHA256_$dep"
+			[ -n "$dep_src" ] || die "$PKG_NAME/meta names dep $dep, and neither it nor deps.sh has a DEP_SOURCE_$dep"
+			[ -n "$dep_sha" ] || die "$PKG_NAME/meta names dep $dep, and neither it nor deps.sh has a DEP_SHA256_$dep"
 			dep_dir="$WORK/deps/$dep"
 			sb_fetch "$dep_src" "$dep_sha" "$CACHE_DIR/src" "$dep_dir" "$PKG_DIR/patches-$dep"
 			eval "SRC_$dep=\"\$dep_dir\""
-			eval "export SRC_$dep"
+			eval "export SRC_$dep DEP_SHA256_$dep"
+			SB_DEP_LINES="$SB_DEP_LINES${SB_DEP_LINES:+
+}dep: $dep $dep_sha ${dep_src%% *}"
 		done
 		DEPS_RESOLVED="$dep_list"
-		export DEPS_RESOLVED
+		export DEPS_RESOLVED SB_DEP_LINES
 
 		"$PKG_DIR/build.sh" || die "$PKG_NAME build.sh failed for $label"
+
+		# The licence of everything linked in goes with the binary. The
+		# recipe copies the package's own; the libraries are done here so
+		# that no recipe can forget one.
+		for dep in $dep_list; do
+			for lic in "$WORK/deps/$dep"/LICEN[CS]E* "$WORK/deps/$dep"/COPYING* "$WORK/deps/$dep"/NOTICE*; do
+				[ -f "$lic" ] || continue
+				mkdir -p "$OUT/licenses"
+				cp "$lic" "$OUT/licenses/$dep-$(basename "$lic")"
+			done
+		done
+
+		sb_verify_tree "$OUT" "$TARGET" "$WORK" || die "verification failed for $label"
 
 		# Every executable the recipe produced goes through the gate. A recipe
 		# that shipped a stray host binary is caught here rather than on a box.
