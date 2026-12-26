@@ -135,3 +135,18 @@ there running the binary catches the r2 encoding that traps on a BCM7356.
 
 Both of those are failures this code has already hit on real hardware. The gate
 exists so they are caught on a runner instead.
+
+## Licences
+
+The build system, the recipes and `install.sh` are MIT; see [LICENSE](LICENSE).
+
+The programs are not. Each keeps its own licence, which is inside its tarball
+together with those of the libraries linked into it, and a patch in
+`packages/*/patches` is under the licence of what it patches. Every release
+from December 2026 on carries `<package>-…-sources.tar`: the exact upstream
+archives, the patches and the scripts its binaries were built with.
+
+nmap and ncat are under the
+[Nmap Public Source License](https://nmap.org/npsl/). It is the GPLv2 with
+additions, among them a broad reading of what counts as a derivative work, so
+read it before building them into a product.

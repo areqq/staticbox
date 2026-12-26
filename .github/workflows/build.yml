@@ -166,6 +166,9 @@ jobs:
           find artifacts -type f \( -name '*.tar.gz' -o -name '*.sha256' \) \
             -exec cp {} release/ \;
           cp install.sh release/
+          # The source of what is released, from the same place as the binaries.
+          pkg="$(sh ci/check-tag.sh "$GITHUB_REF_NAME")"
+          sh ci/release-sources.sh "$pkg" "release/$GITHUB_REF_NAME-sources.tar"
           ls -l release/
       - name: Create the release
         env:
