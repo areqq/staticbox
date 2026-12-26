@@ -88,8 +88,11 @@ probe_file() {
 
 # byte 4 = EI_CLASS (1 = 32-bit, 2 = 64-bit), byte 5 = EI_DATA (1 = LE, 2 = BE)
 elf_byte() {
-	have od || return 1
-	od -An -tu1 -j"$1" -N1 "$2" 2>/dev/null | tr -d ' \n'
+	if have od; then
+		od -An -tu1 -j"$1" -N1 "$2" 2>/dev/null | tr -d ' \n'
+	elif have hexdump; then
+		hexdump -s "$1" -n 1 -e '1/1 "%d"' "$2" 2>/dev/null
+	fi
 }
 
 PF="$(probe_file)"
@@ -103,6 +106,10 @@ fi
 # ARM feature flags live in /proc/cpuinfo "Features:". An aarch64 kernel running
 # a 32-bit userland still lists them there, which is why the userland's ELF
 # class decides the architecture and cpuinfo only decides the variant.
+#
+# It lists them under either vocabulary. A 32-bit process sees "vfp ... neon"
+# only when its personality says so; otherwise it reads the 64-bit names, "fp"
+# and "asimd", for the same two things.
 has_feature() {
 	grep -qiE "^(Features|flags)[[:space:]]*:.*[[:space:]]$1([[:space:]]|\$)" "$CPUINFO" 2>/dev/null
 }
@@ -110,9 +117,14 @@ has_feature() {
 # Best first. A package may not publish every target -- a Go package has no
 # NEON variant to offer, for instance -- so the installer walks this list and
 # takes the first build that actually exists.
+#
+# armv7 is hard-float, so a part with no FPU -- a Cortex-A9 router SoC, for
+# instance -- cannot run it at all, and the soft-float armv5 build is the one
+# that works there.
 arm_targets() {
-	if has_feature neon; then printf 'armv7-neon\narmv7\n'
-	else printf 'armv7\n'; fi
+	if has_feature neon || has_feature asimd; then printf 'armv7-neon\narmv7\n'
+	elif has_feature 'vfp[a-z0-9]*' || has_feature fp; then printf 'armv7\n'
+	else printf 'armv5\n'; fi
 }
 
 detect_targets() {
@@ -125,7 +137,10 @@ detect_targets() {
 		armv7l | armv7 | armv8l | arm)  arm_targets ;;
 		armv6l | armv5* | armv4*)       printf 'armv5\n' ;;
 		mips | mipsel | mips64 | mips64el)
-			if [ "$elf_data" = '2' ]; then printf 'mips\n'; else printf 'mipsel\n'; fi ;;
+			# With neither od nor hexdump there is nothing to read the byte with.
+		# Little-endian is the likelier answer, but it is a guess: say so.
+		[ -n "$elf_data" ] || warn 'cannot read an ELF header here; assuming little-endian MIPS (use --target mips if not)'
+		if [ "$elf_data" = '2' ]; then printf 'mips\n'; else printf 'mipsel\n'; fi ;;
 		x86_64 | amd64)
 			if [ "$elf_class" = '1' ]; then printf 'i686\n'; else printf 'x86_64\n'; fi ;;
 		i386 | i486 | i586 | i686)      printf 'i686\n' ;;
@@ -188,35 +203,44 @@ say "staticbox -- fetching the package list"
 ASSETS="$(fetch_out "$API?per_page=100" 2>/dev/null \
 	| sed -n 's/.*"browser_download_url": *"\([^"]*\.tar\.gz\)".*/\1/p')"
 
-[ -n "$ASSETS" ] || die "could not read the release list from $API (no network, or no TLS in this wget)"
+[ -n "$ASSETS" ] || die "could not read the release list from $API (no network, no TLS in this wget, or GitHub's limit of 60 requests an hour)"
+
+# <pkg>-<version>-<target>[-<variant>] taken apart: sets a_target, a_variant
+# and a_rest. The target has to be recognised in full before it is compared
+# with anything. Matching "*-armv7-*" instead reads curl-8.18.0-armv7-neon as
+# armv7 with a variant called neon, and hands NEON code to a box without it.
+# So every name is listed here, a longer one before the one it begins with.
+split_asset() {
+	for a_target in armv7-neon armv7-aes armv7 armv5 aarch64 x86_64 i686 mipsel mips; do
+		case "$1" in
+			*-"$a_target")   a_rest="${1%-$a_target}"; a_variant='-'; return 0 ;;
+			*-"$a_target"-*) a_rest="${1%%-$a_target-*}"; a_variant="${1##*-$a_target-}"; return 0 ;;
+		esac
+	done
+	return 1
+}
 
 # Which of the detected targets actually has builds, per package. A line here
-# is: <package> <version> <variant-or-dash> <url>
+# is: <package> <variant-or-dash> <version> <url>
+#
+# Targets on the outside, best first, so the first entry for a package is the
+# best build it has; within one target GitHub lists the newest release first.
 CATALOGUE=''
-for url in $ASSETS; do
-	file="${url##*/}"
-	stem="${file%.tar.gz}"
-	for t in $TARGETS; do
-		# <pkg>-<version>-<target>[-<variant>]
-		case "$stem" in
-			*-"$t")   pkg_ver="${stem%-$t}";      variant='-' ;;
-			*-"$t"-*) pkg_ver="${stem%%-$t-*}";   variant="${stem##*-$t-}" ;;
-			*) continue ;;
-		esac
-		# Split <pkg>-<version> at the last dash before the version, which
-		# always starts with a digit.
-		pkg="$(printf '%s\n' "$pkg_ver" | sed -n 's/^\(.*\)-[0-9][^-]*$/\1/p')"
-		ver="$(printf '%s\n' "$pkg_ver" | sed -n 's/^.*-\([0-9][^-]*\)$/\1/p')"
-		[ -n "$pkg" ] || continue
-		# Only the best target that has this package+variant; a later, less
-		# preferred target must not add a duplicate entry.
-		key="$pkg $variant"
+for t in $TARGETS; do
+	for url in $ASSETS; do
+		case "$url" in *-"$t"[-.]*) : ;; *) continue ;; esac
+		stem="${url##*/}"; stem="${stem%.tar.gz}"
+		split_asset "$stem" || continue
+		[ "$a_target" = "$t" ] || continue
+		# The version starts with a digit and holds no dash.
+		pkg="${a_rest%-*}"; ver="${a_rest##*-}"
+		case "$ver" in [0-9]*) : ;; *) continue ;; esac
+		key="$pkg $a_variant"
 		case "
 $CATALOGUE" in *"
 $key "*) continue ;; esac
 		CATALOGUE="$CATALOGUE$key $ver $url
 "
-		break
 	done
 done
 
@@ -258,7 +282,7 @@ choose() {
 	named)
 		for w in $WANTED; do
 			n="$(printf '%s\n' "$CATALOGUE" | grep -n "^$w " | sed -n 's/^\([0-9]*\):.*/\1/p' | sed -n 1p)"
-			[ -n "$n" ] || { warn "not available for $TARGET: $w"; continue; }
+			[ -n "$n" ] || { warn "not available for $TARGET: $w"; printf 'missing:%s\n' "$w"; continue; }
 			printf '%s\n' "$n"
 		done
 		return 0 ;;
@@ -304,11 +328,45 @@ PICKED="$(choose)" || exit 1
 [ -n "$PICKED" ] || { say '  nothing to do'; exit 0; }
 
 # ------------------------------------------------------------------- install
-mkdir -p "$DEST" || die "cannot create $DEST"
+#
+# Done from inside the directory, with every path relative to it. Nothing that
+# is removed below can then be anywhere else, whatever a variable holds.
+mkdir -p "$DEST" && cd "$DEST" || die "cannot use $DEST"
+DEST="$(pwd)"
 
 INSTALLED=''
 FAILED=''
+HAVE_SUM=1
+have sha256sum || { HAVE_SUM=0; warn 'no sha256sum here, so downloads cannot be checked'; }
+
+# One package, into a directory beside the old one that takes its place only
+# once it is whole: a box whose curl works must still have it after an upgrade
+# that did not. Returns non-zero having said why.
+install_one() {
+	fetch "$url" "./$file" || { warn "download failed: $url"; return 1; }
+
+	# Plenty of old busybox builds have no sha256sum, and refusing to install
+	# on that basis would be worse than installing: the alternative is no tool
+	# at all. A checksum that exists and cannot be fetched is different -- that
+	# is a failed download, and is treated as one.
+	if [ "$HAVE_SUM" = 1 ]; then
+		fetch "$url.sha256" "./$file.sha256" \
+			|| { warn "no checksum for $file -- not installing it"; return 1; }
+		sha256sum -c "./$file.sha256" >/dev/null 2>&1 \
+			|| { warn "checksum mismatch for $file -- not installing it"; return 1; }
+	fi
+
+	mkdir -p "./new.$pkg" && tar xzf "./$file" -C "./new.$pkg" 2>/dev/null \
+		|| { warn "cannot unpack $file (damaged, or no space in $DEST)"; return 1; }
+	for b in "./new.$pkg"/bin/*; do
+		[ -f "$b" ] && chmod 755 "$b" 2>/dev/null
+	done
+	rm -rf "./$pkg"
+	mv "./new.$pkg" "./$pkg" || { warn "cannot move $pkg into place"; return 1; }
+}
+
 for n in $PICKED; do
+	case "$n" in missing:*) FAILED="$FAILED ${n#missing:}"; continue ;; esac
 	line="$(printf '%s\n' "$CATALOGUE" | sed -n "${n}p")"
 	pkg="$(printf '%s\n' "$line" | cut -d' ' -f1)"
 	variant="$(printf '%s\n' "$line" | cut -d' ' -f2)"
@@ -317,36 +375,16 @@ for n in $PICKED; do
 	label="$pkg"
 	[ "$variant" = '-' ] || label="$pkg ($variant)"
 
+	# Variants of one package share a directory, so a second would only
+	# overwrite the first. "full" sorts ahead of "lean".
+	case "$INSTALLED " in *" $pkg "*)
+		say "  skipping $label: another variant was just installed"; continue ;; esac
+
 	say "  fetching $label"
-	if ! fetch "$url" "$DEST/$file"; then
-		warn "download failed: $url"; FAILED="$FAILED $pkg"; continue
-	fi
-
-	# Check the sum when the box has sha256sum. Plenty of old busybox builds
-	# do not, and refusing to install on that basis would be worse than
-	# installing: the alternative is no tool at all.
-	if have sha256sum && fetch "$url.sha256" "$DEST/$file.sha256"; then
-		if ( cd "$DEST" && sha256sum -c "$file.sha256" >/dev/null 2>&1 ); then
-			:
-		else
-			warn "checksum mismatch for $file -- not installing it"
-			rm -f "$DEST/$file" "$DEST/$file.sha256"
-			FAILED="$FAILED $pkg"; continue
-		fi
-	fi
-
-	# Guarded: an empty DEST or pkg here would be rm -rf /
-	rm -rf "${DEST:?}/${pkg:?}"
-	mkdir -p "$DEST/$pkg"
-	if ! tar xzf "$DEST/$file" -C "$DEST/$pkg" 2>/dev/null; then
-		warn "cannot unpack $file"; FAILED="$FAILED $pkg"; continue
-	fi
-	rm -f "$DEST/$file" "$DEST/$file.sha256"
-
-	for b in "$DEST/$pkg"/bin/*; do
-		[ -f "$b" ] && chmod 755 "$b" 2>/dev/null
-	done
-	INSTALLED="$INSTALLED $pkg"
+	rm -rf "./new.$pkg"
+	if install_one; then INSTALLED="$INSTALLED $pkg"; else FAILED="$FAILED $pkg"; fi
+	rm -rf "./new.$pkg"
+	rm -f "./$file" "./$file.sha256"
 done
 
 # --------------------------------------------------------------------- report
@@ -373,6 +411,5 @@ if [ -n "$INSTALLED" ]; then
 	printf '$PATH"; export PATH\n'
 	say ''
 fi
-[ -n "$FAILED" ] && say "  failed:$FAILED"
-[ -n "$INSTALLED" ] || exit 1
+[ -z "$FAILED" ] || { say "  failed:$FAILED"; exit 1; }
 exit 0

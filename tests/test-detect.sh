@@ -64,5 +64,14 @@ for a in x86_64 armv7l aarch64 mips armv5tel i686; do
 	assert_ok sb_target_exists "$n"
 done
 
+
+# No probe file needed for these: the features alone decide.
+det() { printf 'Features\t: %s\n' "$2" > "$TMP/cpuinfo"
+	SB_FAKE_UNAME="$1" sh "$INSTALL" --detect --probe /bin/sh --cpuinfo "$TMP/cpuinfo"; }
+assert_eq 'no FPU means the soft-float build' "$(det armv7l 'half thumb fastmult edsp tls')" 'armv5'
+assert_eq 'VFP without NEON is the baseline'  "$(det armv7l 'half thumb vfp edsp vfpv3d16')" 'armv7'
+# What a 64-bit kernel calls the same features.
+assert_eq 'asimd is NEON'                     "$(det armv8l 'fp asimd evtstrm aes')" 'armv7-neon'
+
 rm -rf "$TMP"
 report test-detect
